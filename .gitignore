@@ -1,0 +1,16 @@
+# Local examples, benchmarks and visualizations
+segment_those_things/examples/
+
+# Local documentation of the Foveator
+segment_those_things/README.md
+
+# External reference material
+sources/
+external/
+
+# Italian version of the notebook: only the English one is kept
+experiments/experiments.ipynb
+
+# Generated files
+__pycache__/
+.pytest_cache/
