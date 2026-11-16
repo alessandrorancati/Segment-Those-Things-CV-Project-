@@ -7,7 +7,7 @@
 # adaptation of the original `Foveator` and is therefore shared under the same license:
 # non-commercial use only, with attribution to Meta. Meta does not endorse this adaptation.
 #
-# Changes with respect to the original (made by the authors of this project): the fixed
+# Changes with respect to the original: the fixed
 # single-prompt ring pattern and the 1280 x 1280 crop were replaced by a dynamic multi-foveal
 # tokenization of the whole image, built as a forest of quadtrees conditioned on K >= 1 point
 # prompts; the integral image was replaced by a float32 average-pooling pyramid; the validity

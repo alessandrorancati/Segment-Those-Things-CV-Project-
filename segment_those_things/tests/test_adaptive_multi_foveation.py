@@ -524,7 +524,7 @@ def test_constructor_rejects_invalid_configuration(kwargs):
 
 # --------------------------------------------------------- notebook regression
 
-# experiments/experiments_en.ipynb: image sizes (cell 2), prompts in original coordinates
+# experiments/experiments.ipynb: image sizes (cell 2), prompts in original coordinates
 # (cells 6 and 22) and the output of cell 134 (section 23, global quadtree).
 NOTEBOOK_IMAGES = {
     "Scrivania": ((1254, 1254), [(583, 930), (195, 733)]),

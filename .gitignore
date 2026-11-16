@@ -9,7 +9,7 @@ sources/
 external/
 
 # Italian version of the notebook: only the English one is kept
-experiments/experiments.ipynb
+experiments/experiments_ita.ipynb
 
 # Generated files
 __pycache__/

@@ -51,7 +51,7 @@ working directory.
 - Cell minimum over integer pixels, not over a continuous domain (prompt on and between pixels).
 - Roots without prompts are refined too; adding prompts never removes tokens.
 - Determinism, and no state kept between calls with different image sizes.
-- **Notebook regression.** The 12 configurations of `experiments/experiments_en.ipynb`
+- **Notebook regression.** The 12 configurations of `experiments/experiments.ipynb`
   (cell 134: two images, one and two prompts, `rho` 0.2 / 0.1 / 0.05) give the same number
   of leaves per side and the same leaves as the notebook pipeline. Only the image sizes,
   prompts and the output table are used; the notebook itself is not executed.
