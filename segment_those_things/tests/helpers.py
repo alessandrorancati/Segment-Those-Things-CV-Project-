@@ -19,7 +19,7 @@ def assert_close(actual, expected):
     )
 
 
-def build_small_model():
+def build_small_model(**kwargs):
     """A small SegmentThoseThings (same structure as the builders, narrower), random weights."""
     torch.manual_seed(0)
     return SegmentThoseThings(
@@ -36,6 +36,7 @@ def build_small_model():
         decoder_mask_head_depth=3,
         decoder_mlp_dim=64,
         decoder_iou_head_hidden_dim=32,
+        **kwargs,
     ).eval()
 
 

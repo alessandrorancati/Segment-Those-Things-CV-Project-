@@ -23,9 +23,28 @@
 # Mask convention: in every public signature of this file True means VALID. The inversion
 # happens only where torch.nn.MultiheadAttention wants `key_padding_mask` (True = ignore).
 
+import math
 from typing import List, Optional, Tuple, Type
 
 import torch
+
+
+def fourier_features(x: torch.Tensor, num_coords: int, bands: int) -> torch.Tensor:
+    """
+    Appends sin / cos features of the first `num_coords` coordinates of x (values in [0, 1]) to x:
+    for every coordinate c and band k < bands, sin(pi * 2**k * c) and cos(pi * 2**k * c).
+    A small MLP fed with raw coordinates learns sharp functions of the position (such as "this token
+    is close to this prompt") very slowly; the multi-frequency features make them easy to express.
+    bands = 0 returns x unchanged (the raw coordinates, as before).
+
+    x (..., D) -> (..., D + 2 * num_coords * bands).
+    """
+    if bands == 0:
+        return x
+    frequencies = math.pi * 2.0 ** torch.arange(bands, device=x.device, dtype=x.dtype)
+    angles = x[..., :num_coords].unsqueeze(-1) * frequencies  # (..., C, bands)
+    features = torch.cat([angles.sin(), angles.cos()], dim=-1).flatten(-2)  # (..., C * 2 * bands)
+    return torch.cat([x, features], dim=-1)
 
 
 def extend_valid_token_mask(
@@ -142,7 +161,12 @@ class Block(torch.nn.Module):
         shortcut = x
         x = self.norm1(x)
 
-        x = self.attn(x, x, x, key_padding_mask=invalid_token_mask)[0]
+        # need_weights=False: same output, but the attention weights are not returned, so
+        # torch can use the fused scaled_dot_product_attention kernels instead of
+        # materializing the (N, N) weights (memory matters for long token sequences).
+        x = self.attn(
+            x, x, x, key_padding_mask=invalid_token_mask, need_weights=False
+        )[0]
         x = shortcut + x
 
         x = x + self.mlp(self.norm2(x))
@@ -160,16 +184,18 @@ class ImageEncoder(torch.nn.Module):
         num_heads: int,
         act_layer: Type[torch.nn.Module],
         pos_enc_hidden_dim: int = 128,
+        fourier_bands: int = 0,
     ):
         super().__init__()
 
+        self.fourier_bands = fourier_bands
         self.patch_emb = torch.nn.Linear(patch_size * patch_size * 3, embedding_dim)
 
         # Was a learned table (num_tokens, embedding_dim). Now an MLP of the leaf geometry,
         # 3 -> hidden -> hidden -> embedding_dim (in MLPBlock `num_layers` counts the hidden
         # layers, the final linear projection comes on top), shared by all tokens and images.
         self.pos_enc = MLPBlock(
-            input_dim=3,
+            input_dim=3 + 4 * fourier_bands,
             hidden_dim=pos_enc_hidden_dim,
             output_dim=embedding_dim,
             num_layers=2,
@@ -217,7 +243,7 @@ class ImageEncoder(torch.nn.Module):
         appended after the image tokens and are always valid.
         """
         embedded_tokens = self.patch_emb(foveated_tokens.flatten(2)) + self.pos_enc(
-            geometry
+            fourier_features(geometry, 2, self.fourier_bands)
         )
 
         num_registers = self.reg_tokens.shape[0]
@@ -495,8 +521,11 @@ class MaskDecoder(torch.nn.Module):
         cross_attention_downsample_rate: int = 2,
         pos_enc_hidden_dim: int = 128,
         prompt_enc_hidden_dim: int = 128,
+        fourier_bands: int = 0,
     ):
         super().__init__()
+
+        self.fourier_bands = fourier_bands
 
         # The four base queries, shared by all the prompts.
         self.iou_token = torch.nn.Parameter(torch.randn(feature_dim))
@@ -509,7 +538,7 @@ class MaskDecoder(torch.nn.Module):
         # 3 -> hidden -> hidden -> feature_dim. It sees the same geometry as
         # ImageEncoder.pos_enc but has its own parameters.
         self.pos_enc = MLPBlock(
-            input_dim=3,
+            input_dim=3 + 4 * fourier_bands,
             hidden_dim=pos_enc_hidden_dim,
             output_dim=feature_dim,
             num_layers=2,
@@ -518,7 +547,7 @@ class MaskDecoder(torch.nn.Module):
 
         # New: 2 -> hidden -> hidden -> feature_dim, shared by all prompts and images.
         self.prompt_encoder = MLPBlock(
-            input_dim=2,
+            input_dim=2 + 4 * fourier_bands,
             hidden_dim=prompt_enc_hidden_dim,
             output_dim=feature_dim,
             num_layers=2,
@@ -602,7 +631,7 @@ class MaskDecoder(torch.nn.Module):
         # Every prompt specializes the SAME base by adding its embedding to all the roles:
         # (1, 1, 1 + M, C) + (B, K, 1, C) -> (B, K, 1 + M, C) -> (B, K * (1 + M), C).
         # The queries are computed here, they are not parameters.
-        prompt_embeddings = self.prompt_encoder(prompts)
+        prompt_embeddings = self.prompt_encoder(fourier_features(prompts, 2, self.fourier_bands))
         query_tokens = (
             base_queries[None, None, :, :] + prompt_embeddings[:, :, None, :]
         ).flatten(1, 2)
@@ -617,7 +646,7 @@ class MaskDecoder(torch.nn.Module):
         # The position is added once, here. The registers have no geometry: they get reg_enc.
         context_tokens = torch.cat(
             [
-                image_features + self.pos_enc(geometry),
+                image_features + self.pos_enc(fourier_features(geometry, 2, self.fourier_bands)),
                 register_features + self.reg_enc.unsqueeze(0),
             ],
             dim=1,
@@ -686,6 +715,7 @@ class SegmentThoseThings(torch.nn.Module):
     - decoder_iou_head_hidden_dim (int): The hidden dimension for the IoU prediction head MLP.
     - num_masks (int): The number of masks to predict for each prompt.
     - geometry_mlp_hidden_dim (int): The hidden dimension of the three new MLPs (the two positional encoders and the prompt encoder).
+    - position_fourier_bands (int): 0 = the three MLPs receive the raw coordinates; B > 0 = the coordinates (token centers and prompts) are first expanded to sin / cos at B frequencies (see fourier_features).
 
     The number of tokens is not a parameter of the network any more (`num_tokens` was removed).
     """
@@ -708,6 +738,7 @@ class SegmentThoseThings(torch.nn.Module):
         decoder_iou_head_hidden_dim: int = 256,
         num_masks: int = 3,
         geometry_mlp_hidden_dim: int = 128,
+        position_fourier_bands: int = 0,
     ):
         super().__init__()
 
@@ -722,6 +753,7 @@ class SegmentThoseThings(torch.nn.Module):
             num_heads=encoder_num_heads,
             act_layer=torch.nn.ReLU,
             pos_enc_hidden_dim=geometry_mlp_hidden_dim,
+            fourier_bands=position_fourier_bands,
         )
 
         self.mask_decoder = MaskDecoder(
@@ -738,6 +770,7 @@ class SegmentThoseThings(torch.nn.Module):
             iou_head_hidden_dim=decoder_iou_head_hidden_dim,
             pos_enc_hidden_dim=geometry_mlp_hidden_dim,
             prompt_enc_hidden_dim=geometry_mlp_hidden_dim,
+            fourier_bands=position_fourier_bands,
         )
 
     def forward(
@@ -891,6 +924,7 @@ def build_segment_those_things(
     encoder_depth: int,
     encoder_embedding_dim: int,
     encoder_num_heads: int,
+    position_fourier_bands: int = 0,
 ) -> SegmentThoseThings:
     return SegmentThoseThings(
         num_registers=1,
@@ -905,11 +939,15 @@ def build_segment_those_things(
         decoder_mask_head_depth=3,
         feature_dim=256,
         num_masks=3,
+        position_fourier_bands=position_fourier_bands,
     )
 
 
-def build_segment_those_things_b(token_size: int = 16) -> SegmentThoseThings:
+def build_segment_those_things_b(
+    token_size: int = 16, position_fourier_bands: int = 0
+) -> SegmentThoseThings:
     return build_segment_those_things(
+        position_fourier_bands=position_fourier_bands,
         token_size=token_size,
         encoder_depth=12,
         encoder_embedding_dim=768,
@@ -917,8 +955,11 @@ def build_segment_those_things_b(token_size: int = 16) -> SegmentThoseThings:
     )
 
 
-def build_segment_those_things_l(token_size: int = 16) -> SegmentThoseThings:
+def build_segment_those_things_l(
+    token_size: int = 16, position_fourier_bands: int = 0
+) -> SegmentThoseThings:
     return build_segment_those_things(
+        position_fourier_bands=position_fourier_bands,
         token_size=token_size,
         encoder_depth=24,
         encoder_embedding_dim=1024,
@@ -926,8 +967,11 @@ def build_segment_those_things_l(token_size: int = 16) -> SegmentThoseThings:
     )
 
 
-def build_segment_those_things_h(token_size: int = 16) -> SegmentThoseThings:
+def build_segment_those_things_h(
+    token_size: int = 16, position_fourier_bands: int = 0
+) -> SegmentThoseThings:
     return build_segment_those_things(
+        position_fourier_bands=position_fourier_bands,
         token_size=token_size,
         encoder_depth=32,
         encoder_embedding_dim=1280,

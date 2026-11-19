@@ -1,0 +1,3 @@
+# Scripts run on the Linux cluster: always LF, even with core.autocrlf=true on Windows.
+*.sh     text eol=lf
+*.sbatch text eol=lf

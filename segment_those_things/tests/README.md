@@ -186,7 +186,7 @@ The model tolerances are absolute, scaled by the largest reference magnitude whe
 ## What these tests do not cover
 
 - CUDA execution (skipped here, see above).
-- Training itself (MAE, losses, datasets, prompt sampling) is not implemented, so it is not tested.
+- Training itself (losses, datasets, prompt sampling) is not implemented, so it is not tested. The STT weight loading and the selective freezing are covered by `training/tests/test_stt_weights.py`.
 - Segmentation quality: the weights are random. The tests check plumbing, masking and invariances.
 - `demo.py` (interactive and `--prompts` modes) and the full-size B / L / H forwards on large inputs.
 - Performance: not measured by the suite.

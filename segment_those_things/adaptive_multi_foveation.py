@@ -478,19 +478,42 @@ class Foveator(torch.nn.Module):
             raise ValueError(
                 "[Foveator.extract_foveated_image]: Expected float32 images (see preprocess_image)."
             )
+        return self.extract_foveated_planes(padded_image, leaves)
+
+    def extract_foveated_planes(
+        self, planes: torch.Tensor, leaves: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        # The same extraction as extract_foveated_image for ANY number of channels C >= 1: the
+        # planes are read through the same pyramid with the same leaves, so a plane aligned with
+        # the padded image (for example a mask or a validity map) gets exactly the tokens of the image.
+        # Input:
+        # - planes (Tensor of shape [C, Hp, Wp], float32), already in the padded domain.
+        # - leaves (Tensor of shape [N, 3], int64): rows (x, y, side).
+        # Output: tokens (Tensor of shape [N, C, token_size, token_size], float32), in the order of the leaves.
+        """
+        if planes.ndim != 3 or planes.shape[0] < 1:
+            raise ValueError(
+                "[Foveator.extract_foveated_planes]: Expected a 3D Tensor with at least one channel."
+            )
+        if planes.dtype != torch.float32:
+            raise ValueError(
+                "[Foveator.extract_foveated_planes]: Expected float32 planes."
+            )
         self._check_leaves(
-            "extract_foveated_image",
+            "extract_foveated_planes",
             leaves,
-            padded_image.shape[2],
-            padded_image.shape[1],
+            planes.shape[2],
+            planes.shape[1],
         )
+        padded_image = planes
 
         device = padded_image.device
         x, y, side = leaves.to(device).unbind(-1)
         stride_by_leaf = side // self.token_size
 
         tokens = padded_image.new_empty(
-            (len(leaves), 3, self.token_size, self.token_size)
+            (len(leaves), padded_image.shape[0], self.token_size, self.token_size)
         )
         if len(leaves) == 0:
             return tokens

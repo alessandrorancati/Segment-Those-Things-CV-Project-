@@ -14,3 +14,9 @@ experiments/experiments_ita.ipynb
 # Generated files
 __pycache__/
 .pytest_cache/
+
+# Fine-tuning: results gathered from the cluster, figures, package of the code
+runs/
+consegne/
+figure_finetuning/
+sttcode.tar.gz
