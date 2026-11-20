@@ -30,7 +30,8 @@ from .stt_weights import load_stt_weights
 from .train import MODELS, load_trainable, single_thread_worker
 
 THRESHOLDS = (-3.0, -2.0, -1.0, 0.0, 1.0)
-BUCKETS = ((1, 1), (2, 4), (5, 16), (17, 64), (65, 100))
+# K <= 16 is the training limit of the project, so it is split finely (5-8, 9-12, 13-16); larger K are kept coarse.
+BUCKETS = ((1, 1), (2, 4), (5, 8), (9, 12), (13, 16), (17, 64), (65, 100))
 SPEC_BUCKETS = ((2, 2), (3, 4), (5, 16))
 
 
