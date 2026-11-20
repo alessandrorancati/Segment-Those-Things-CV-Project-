@@ -60,7 +60,8 @@ case "$mode" in
         esac
         # Come la fase 1 (stessi dati, stesso ordine, stesso riscaldamento), solo 2000 passi: le curve
         # si confrontano con quelle della fase 1 agli stessi passi.
-        if [ -n "$KMAX" ]; then MORE="$MORE --max-prompts $KMAX --val-max-prompts 100"; SUFFIX="${SUFFIX}_k$KMAX"; fi
+        # VALK=16 davanti al comando: la validazione si ferma a 16 prompt invece di 100 (piu' veloce, coerente con K<=16).
+        if [ -n "$KMAX" ]; then MORE="$MORE --max-prompts $KMAX --val-max-prompts ${VALK:-100}"; SUFFIX="${SUFFIX}_k$KMAX"; fi
         # DA=runs/<altra_run>/last.pt davanti al comando parte dai pesi di un'altra run (per esempio per
         # passare da K <= 4 a K <= 16): la nuova run ha un nome diverso e riparte dal passo 0.
         RESUME="${DA:-}"
@@ -70,7 +71,12 @@ case "$mode" in
         STEPS="${PASSI:-$STEPS}"
         TIME="04:00:00"; MAXMIN=225
         if [ "$STEPS" -gt 2500 ]; then TIME="08:00:00"; MAXMIN=470; fi
+        # LUNGA=1 davanti al comando: job da 24 ore (si ferma a 23 ore e salva), per run notturne.
+        if [ -n "${LUNGA:-}" ]; then TIME="24:00:00"; MAXMIN=1380; fi
         OUT="runs/prova_${WHAT}_rho${RHO}${SUFFIX}"
+        # KEEP=8000 davanti al comando: tiene anche una copia permanente dei pesi (step_8000.pt, step_16000.pt...)
+        # ogni 8000 passi, per fare la diagnostica a un passo preciso anche se la run va avanti.
+        [ -z "${KEEP:-}" ] || MORE="$MORE --keep-every $KEEP"
         EXTRA="$LR_FASE1 --lr-blocks $LRB $UNFREEZE $MORE --eval-every $EVALS --ckpt-every $CKPT" ;;
     *)
         echo "uso: bash lancia.sh smoke | fase1 <rho> | fase2 <blocchi> | fase2dec <blocchi> | prova <encoder|decoder|entrambi|fourier|k4|overfit> <rho>"; exit 1 ;;
@@ -80,7 +86,7 @@ for f in $TARS "$STT_WEIGHTS"; do
     [ -s "$f" ] || { echo "ERRORE: manca $f: eseguite prima scarica_dati.sh"; exit 1; }
 done
 NAME=$(basename "$OUT")
-if [ -n "$(squeue --me -h -n "$NAME" -o %i)" ]; then
+if [ -z "${DOPO:-}" ] && [ -n "$(squeue --me -h -n "$NAME" -o %i)" ]; then
     echo "La run $NAME è già in coda o in esecuzione: non la rilancio."; exit 0
 fi
 if [ -d "$OUT" ]; then
@@ -90,5 +96,13 @@ fi
 
 mkdir -p logs
 export ENV_BIN OUT RHO STEPS TARS STT_WEIGHTS EXTRA RESUME_FROM="$RESUME" MAX_MINUTES="$MAXMIN"
-sbatch --job-name="$NAME" --gres="$GRES" --time="$TIME" segment_those_things/training/cluster/train.sbatch
+# DOPO=<id del job> davanti al comando: il job parte quando quello indicato e' finito (comunque sia finito).
+# CATENA=n: mette in coda n job uno dopo l'altro (ognuno riprende dall'ultimo salvataggio; se la run ha
+# gia' raggiunto i passi richiesti i job successivi finiscono subito). Utile con LUNGA=1 e PASSI grande.
+PREV="${DOPO:-}"
+for i in $(seq 1 "${CATENA:-1}"); do
+    DEP=""; [ -z "$PREV" ] || DEP="--dependency=afterany:$PREV"
+    PREV=$(sbatch --parsable $DEP --job-name="$NAME" --gres="$GRES" --time="$TIME" segment_those_things/training/cluster/train.sbatch)
+    echo "Job $PREV in coda ($i di ${CATENA:-1})${DEP:+, dopo $DEP}"
+done
 echo "Run $NAME (rho $RHO, $STEPS passi) messa in coda. Controllate con: bash segment_those_things/training/cluster/stato.sh"

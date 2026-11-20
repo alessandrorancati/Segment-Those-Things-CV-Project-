@@ -109,6 +109,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--val-images", type=int, default=500)
     p.add_argument("--eval-every", type=int, default=1000)
     p.add_argument("--ckpt-every", type=int, default=1000)
+    p.add_argument("--keep-every", type=int, default=0,
+                   help="also keep a permanent copy of the weights (step_<N>.pt) every this many steps; 0 = never")
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--val-seed", type=int, default=12345)
@@ -400,6 +402,12 @@ def run(args: argparse.Namespace) -> str:
             )
             if finished or out_of_time or step % args.ckpt_every == 0:
                 save_last()
+            if args.keep_every and step % args.keep_every == 0:
+                save_atomic(
+                    {"trainable": trainable_state(model), "step": step, "best": best,
+                     "offset_steps": offset_steps, "config": vars(args)},
+                    os.path.join(args.out, "step_%d.pt" % step),
+                )
             last_end = time.time()
             if finished:
                 break

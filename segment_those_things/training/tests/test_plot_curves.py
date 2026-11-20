@@ -132,9 +132,29 @@ def test_traccia_compares_the_diagnostic_runs_with_the_reference(tmp_path):
 
     fake_run(tmp_path, "fase1_rho0.1", steps=1000, every=500)
     fake_run(tmp_path, "prova_k4_rho0.1_lr5e-5", steps=500, every=250)
-    lines = traccia.righe_tabella(str(tmp_path))
+    lines = traccia.righe_tabella(str(tmp_path), tutto=True)
     out = chr(10).join(lines)
     assert "base" in out and "k4_lr5e-5" in out  # short names
     assert "ultimo passo  1000" in out and "ultimo passo   500" in out
     line_250 = [ln for ln in out.splitlines() if ln.strip().startswith("250 |")][0]
     assert line_250.split("|")[1].strip() == "-"  # the reference has no evaluation at step 250
+
+
+def test_traccia_shows_by_default_only_the_runs_of_the_two_variants_up_to_8000_steps(tmp_path):
+    from segment_those_things.training import traccia
+
+    fake_run(tmp_path, "fase1_rho0.1", steps=1000, every=500)
+    fake_run(tmp_path, "prova_entrambi_rho0.1", steps=500, every=250)
+    fake_run(tmp_path, "prova_k4_rho0.1", steps=500, every=250)
+    fake_run(tmp_path, "prova_l4mlp_rho0.1_k4", steps=500, every=250)
+    fake_run(tmp_path, "prova_l4mlp_rho0.2_k4", steps=500, every=250)  # another rho: not a run of the comparison
+    out = chr(10).join(traccia.righe_tabella(str(tmp_path)))
+    header = [ln for ln in out.splitlines() if ln.strip().startswith("passo")][0]
+    assert [c.strip() for c in header.split("|")[1:]] == ["L0 (k4)", "L4MLP"]
+    assert "entrambi" not in out and "base" not in out
+    assert "Nessuna run dei livelli" in chr(10).join(traccia.righe_tabella(str(tmp_path / "vuoto")))
+    # the table stops at the budget of the comparison, and --solo keeps only some columns
+    fake_run(tmp_path, "prova_k4_rho0.1_long", steps=9000, every=3000)
+    later = chr(10).join(traccia.righe_tabella(str(tmp_path), fino_a=500, solo={"L0"}))
+    header = [ln for ln in later.splitlines() if ln.strip().startswith("passo")][0]
+    assert [c.strip() for c in header.split("|")[1:]] == ["L0 (k4)"]

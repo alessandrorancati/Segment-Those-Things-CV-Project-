@@ -108,6 +108,11 @@ def prompt_specificity(pred: torch.Tensor, gt: torch.Tensor) -> Dict[str, float]
     }
 
 
+# Buckets of the number of prompts of an image for the per-step validation log: (key, min K, max K).
+# The same limits as the diagnostic (K <= 16 is the training limit of the project).
+K_BUCKETS = (("k1", 1, 1), ("k2_4", 2, 4), ("k5_16", 5, 16), ("k17_plus", 17, 10**9))
+
+
 @torch.no_grad()
 def evaluate(
     model: torch.nn.Module,
@@ -121,6 +126,7 @@ def evaluate(
     """`loader` yields TrainStep objects (see StepCollator). Leaves the model in eval mode."""
     model.eval()
     miou, total, focal, dice, iou_loss = [], [], [], [], []
+    miou_by_k = []  # (K, mIoU of the image), to split the mean by number of prompts
     for step in loader:
         for micro in step.micro_batches:
             mb = micro.model_batch
@@ -152,8 +158,16 @@ def evaluate(
                 miou.append(
                     prompt_ious(foveator, selected, mb.leaves[b], metadata, gt).mean()
                 )
+                miou_by_k.append((k, float(miou[-1])))
     mean = lambda xs: float(torch.cat([x.reshape(-1) for x in xs]).mean())  # noqa: E731
+    by_k = {}
+    for key, low, high in K_BUCKETS:
+        values = [m for k, m in miou_by_k if low <= k <= high]
+        if values:  # a bucket without images is left out, not logged as NaN
+            by_k["miou_" + key] = sum(values) / len(values)
+            by_k["images_" + key] = len(values)
     return {
+        **by_k,
         "miou": mean(miou),
         "loss": mean(total),
         "focal": mean(focal),

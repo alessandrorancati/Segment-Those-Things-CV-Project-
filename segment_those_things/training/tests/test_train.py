@@ -275,3 +275,15 @@ def test_environment_check_reports_the_differences():
     assert len(out) == 1 and "torch" in out[0] and "2.15.0" in out[0]
     assert "non installato" in env_check.differences(expected, {})[0]
     assert env_check.installed_versions(["numpy"])["numpy"]
+
+
+def test_validation_log_splits_the_miou_by_number_of_prompts(env):
+    assert run(args_for(env, "bk", steps=2)) == "done"
+    evals = [r for r in read_metrics(env / "bk" / "metrics.jsonl") if r["type"] == "eval"]
+    assert evals
+    row = evals[-1]
+    buckets = {k: v for k, v in row.items() if k.startswith("miou_k")}
+    assert buckets, "no per-K mIoU in the eval row"
+    assert all(0.0 <= v <= 1.0 for v in buckets.values())
+    # the images of the buckets add up to the images of the validation set
+    assert sum(v for k, v in row.items() if k.startswith("images_k")) == row["images"]
