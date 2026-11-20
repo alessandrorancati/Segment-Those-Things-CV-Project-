@@ -61,14 +61,22 @@ def test_shared_weights_copied_new_modules_untouched():
             torch.testing.assert_close(v, stt[k])  # copied from STT
 
 
-def test_model_with_fourier_features_loads_the_same_stt_weights():
-    model = build_small_model(position_fourier_bands=3)
+def test_model_with_the_shared_mlp_position_loads_the_stt_weights_and_trains_the_mlp():
+    model = build_small_model(
+        decoder_shared_mlp_position=True, decoder_prompt_as_token=True, decoder_per_prompt_decoding=True
+    )
     stt = small_stt().state_dict()
     report = load_stt_weights(model, stt)
     assert report.new and all(k.startswith(NEW_MODULES) for k in report.new)
+    assert any(k.startswith("mask_decoder.position_mlp.") for k in report.new)
     for k, v in model.state_dict().items():
         if not k.startswith(NEW_MODULES):
-            torch.testing.assert_close(v, stt[k])  # the pretrained part is untouched by the option
+            torch.testing.assert_close(v, stt[k])
+    freeze_pretrained(model)
+    weight = model.mask_decoder.position_mlp.layers[0][0].weight
+    assert weight.requires_grad
+    groups = parameter_groups(model, 1e-3, 1e-5)
+    assert any(p is weight for p in groups[0]["params"])
 
 
 def test_load_from_file(tmp_path):

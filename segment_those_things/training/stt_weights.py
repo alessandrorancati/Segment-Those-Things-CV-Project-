@@ -23,6 +23,7 @@ NEW_MODULES = (
     "image_encoder.pos_enc.",
     "mask_decoder.pos_enc.",
     "mask_decoder.prompt_encoder.",
+    "mask_decoder.position_mlp.",  # the shared MLP of position (decoder_shared_mlp_position)
 )
 
 # STT parameters (tables indexed by the position in the 172-token pattern) with no use here.

@@ -29,24 +29,6 @@ from typing import List, Optional, Tuple, Type
 import torch
 
 
-def fourier_features(x: torch.Tensor, num_coords: int, bands: int) -> torch.Tensor:
-    """
-    Appends sin / cos features of the first `num_coords` coordinates of x (values in [0, 1]) to x:
-    for every coordinate c and band k < bands, sin(pi * 2**k * c) and cos(pi * 2**k * c).
-    A small MLP fed with raw coordinates learns sharp functions of the position (such as "this token
-    is close to this prompt") very slowly; the multi-frequency features make them easy to express.
-    bands = 0 returns x unchanged (the raw coordinates, as before).
-
-    x (..., D) -> (..., D + 2 * num_coords * bands).
-    """
-    if bands == 0:
-        return x
-    frequencies = math.pi * 2.0 ** torch.arange(bands, device=x.device, dtype=x.dtype)
-    angles = x[..., :num_coords].unsqueeze(-1) * frequencies  # (..., C, bands)
-    features = torch.cat([angles.sin(), angles.cos()], dim=-1).flatten(-2)  # (..., C * 2 * bands)
-    return torch.cat([x, features], dim=-1)
-
-
 def extend_valid_token_mask(
     valid_token_mask: Optional[torch.Tensor], num_registers: int
 ) -> Optional[torch.Tensor]:
@@ -184,18 +166,16 @@ class ImageEncoder(torch.nn.Module):
         num_heads: int,
         act_layer: Type[torch.nn.Module],
         pos_enc_hidden_dim: int = 128,
-        fourier_bands: int = 0,
     ):
         super().__init__()
 
-        self.fourier_bands = fourier_bands
         self.patch_emb = torch.nn.Linear(patch_size * patch_size * 3, embedding_dim)
 
         # Was a learned table (num_tokens, embedding_dim). Now an MLP of the leaf geometry,
         # 3 -> hidden -> hidden -> embedding_dim (in MLPBlock `num_layers` counts the hidden
         # layers, the final linear projection comes on top), shared by all tokens and images.
         self.pos_enc = MLPBlock(
-            input_dim=3 + 4 * fourier_bands,
+            input_dim=3,
             hidden_dim=pos_enc_hidden_dim,
             output_dim=embedding_dim,
             num_layers=2,
@@ -243,7 +223,7 @@ class ImageEncoder(torch.nn.Module):
         appended after the image tokens and are always valid.
         """
         embedded_tokens = self.patch_emb(foveated_tokens.flatten(2)) + self.pos_enc(
-            fourier_features(geometry, 2, self.fourier_bands)
+            geometry
         )
 
         num_registers = self.reg_tokens.shape[0]
@@ -521,11 +501,20 @@ class MaskDecoder(torch.nn.Module):
         cross_attention_downsample_rate: int = 2,
         pos_enc_hidden_dim: int = 128,
         prompt_enc_hidden_dim: int = 128,
-        fourier_bands: int = 0,
+        prompt_as_token: bool = False,
+        per_prompt_decoding: bool = False,
+        shared_mlp_position: bool = False,
     ):
         super().__init__()
 
-        self.fourier_bands = fourier_bands
+        if prompt_as_token != per_prompt_decoding:
+            raise ValueError(
+                "prompt_as_token and per_prompt_decoding go together: the prompt is a fifth token and the "
+                "decoder runs once per prompt"
+            )
+        self.shared_mlp_position = shared_mlp_position
+        self.prompt_as_token = prompt_as_token
+        self.per_prompt_decoding = per_prompt_decoding
 
         # The four base queries, shared by all the prompts.
         self.iou_token = torch.nn.Parameter(torch.randn(feature_dim))
@@ -534,25 +523,37 @@ class MaskDecoder(torch.nn.Module):
 
         self.reg_enc = torch.nn.Parameter(torch.randn(num_registers, feature_dim))
 
-        # Was a learned table (num_tokens, feature_dim). Now an MLP of the leaf geometry,
-        # 3 -> hidden -> hidden -> feature_dim. It sees the same geometry as
-        # ImageEncoder.pos_enc but has its own parameters.
-        self.pos_enc = MLPBlock(
-            input_dim=3 + 4 * fourier_bands,
-            hidden_dim=pos_enc_hidden_dim,
-            output_dim=feature_dim,
-            num_layers=2,
-            act_layer=torch.nn.GELU,
-        )
+        if shared_mlp_position:
+            # One MLP of (x, y, level), 3 -> hidden -> hidden -> feature_dim, with the SAME weights
+            # for the tokens of the context (their leaf geometry) and for the prompts (level 0: a point
+            # always falls in a leaf of side 16). The scale is an input, so no table of scales is needed.
+            self.position_mlp = MLPBlock(
+                input_dim=3,
+                hidden_dim=pos_enc_hidden_dim,
+                output_dim=feature_dim,
+                num_layers=2,
+                act_layer=torch.nn.GELU,
+            )
+        else:
+            # Was a learned table (num_tokens, feature_dim). Now an MLP of the leaf geometry,
+            # 3 -> hidden -> hidden -> feature_dim. It sees the same geometry as
+            # ImageEncoder.pos_enc but has its own parameters.
+            self.pos_enc = MLPBlock(
+                input_dim=3,
+                hidden_dim=pos_enc_hidden_dim,
+                output_dim=feature_dim,
+                num_layers=2,
+                act_layer=torch.nn.GELU,
+            )
 
-        # New: 2 -> hidden -> hidden -> feature_dim, shared by all prompts and images.
-        self.prompt_encoder = MLPBlock(
-            input_dim=2 + 4 * fourier_bands,
-            hidden_dim=prompt_enc_hidden_dim,
-            output_dim=feature_dim,
-            num_layers=2,
-            act_layer=torch.nn.GELU,
-        )
+            # New: 2 -> hidden -> hidden -> feature_dim, shared by all prompts and images.
+            self.prompt_encoder = MLPBlock(
+                input_dim=2,
+                hidden_dim=prompt_enc_hidden_dim,
+                output_dim=feature_dim,
+                num_layers=2,
+                act_layer=torch.nn.GELU,
+            )
 
         self.transformer = TwoWayTransformer(
             depth=depth,
@@ -625,16 +626,34 @@ class MaskDecoder(torch.nn.Module):
 
         # (1 + M, C): the roles of the queries of one prompt, in the order [IoU, mask_1..mask_M].
         base_queries = torch.cat([self.iou_token.unsqueeze(0), self.mask_tokens], dim=0)
-        num_roles = base_queries.shape[0]
+        num_outputs = base_queries.shape[0]
+        # L4-MLP adds a fifth token to the group of every prompt: [IoU, mask_1..mask_M, prompt].
+        num_roles = num_outputs + 1 if self.prompt_as_token else num_outputs
         b, k = prompts.shape[:2]
 
         # Every prompt specializes the SAME base by adding its embedding to all the roles:
         # (1, 1, 1 + M, C) + (B, K, 1, C) -> (B, K, 1 + M, C) -> (B, K * (1 + M), C).
         # The queries are computed here, they are not parameters.
-        prompt_embeddings = self.prompt_encoder(fourier_features(prompts, 2, self.fourier_bands))
-        query_tokens = (
-            base_queries[None, None, :, :] + prompt_embeddings[:, :, None, :]
-        ).flatten(1, 2)
+        if self.shared_mlp_position:
+            prompt_embeddings = self.position_mlp(
+                torch.cat([prompts, torch.zeros_like(prompts[..., :1])], dim=-1)
+            )
+        else:
+            prompt_embeddings = self.prompt_encoder(prompts)
+        if self.prompt_as_token:
+            # The prompt is a token of its own, holding only its position (and scale 0); the output
+            # tokens start as the plain learned vectors and learn the prompt through the attention.
+            query_tokens = torch.cat(
+                [
+                    base_queries.to(prompt_embeddings.dtype)[None, None].expand(b, k, -1, -1),
+                    prompt_embeddings[:, :, None, :],
+                ],
+                dim=2,
+            ).flatten(1, 2)
+        else:
+            query_tokens = (
+                base_queries[None, None, :, :] + prompt_embeddings[:, :, None, :]
+            ).flatten(1, 2)
 
         # Same order as the flatten above: the roles of one prompt are consecutive.
         valid_query_mask = (
@@ -643,10 +662,15 @@ class MaskDecoder(torch.nn.Module):
             else None
         )
 
+        if self.shared_mlp_position:
+            token_position = self.position_mlp(geometry)
+        else:
+            token_position = self.pos_enc(geometry)
+
         # The position is added once, here. The registers have no geometry: they get reg_enc.
         context_tokens = torch.cat(
             [
-                image_features + self.pos_enc(fourier_features(geometry, 2, self.fourier_bands)),
+                image_features + token_position,
                 register_features + self.reg_enc.unsqueeze(0),
             ],
             dim=1,
@@ -656,23 +680,50 @@ class MaskDecoder(torch.nn.Module):
             valid_token_mask, register_features.shape[1]
         )
 
-        # One shared context (B, N + R, C), updated jointly by the queries of all the prompts.
-        query_tokens, context_tokens = self.transformer(
-            query_tokens, context_tokens, valid_query_mask, valid_context_mask
-        )
+        n = image_features.shape[1]
 
-        # (B, K * (1 + M), C) -> (B, K, 1 + M, C)
-        query_tokens = query_tokens.unflatten(1, (k, num_roles))
+        if self.per_prompt_decoding:
+            # The decoder runs once per prompt, on its own copy of the context, as if
+            # every prompt were a separate image of the batch. (B, K * R, C) -> (B * K, R, C) for the
+            # queries, (B, N + R, C) -> (B * K, N + R, C) for the context, its position and its mask.
+            # The copies start identical and diverge because each one is updated only by the five
+            # tokens of its prompt: the output of a prompt cannot depend on the other prompts.
+            # No query validity mask: the copy of a padded prompt only ever sees itself, it stays
+            # finite and nothing else reads it (a mask would leave its image -> token rows empty).
+            def to_prompts(x):
+                return x.unflatten(1, (k, num_roles)).flatten(0, 1)
 
-        image_tokens = context_tokens[:, : image_features.shape[1], :]
+            def copies(x):
+                return x.repeat_interleave(k, dim=0)
+
+            query_tokens, context_tokens = self.transformer(
+                to_prompts(query_tokens),
+                copies(context_tokens),
+                None,
+                copies(valid_context_mask) if valid_context_mask is not None else None,
+            )
+            query_tokens = query_tokens.unflatten(0, (b, k))[:, :, :num_outputs]
+            image_tokens = context_tokens[:, :n, :].unflatten(0, (b, k))  # (B, K, N, C)
+        else:
+            # One shared context (B, N + R, C), updated jointly by the queries of all the prompts.
+            query_tokens, context_tokens = self.transformer(
+                query_tokens,
+                context_tokens,
+                valid_query_mask,
+                valid_context_mask,
+            )
+
+            # (B, K * (1 + M), C) -> (B, K, 1 + M, C)
+            query_tokens = query_tokens.unflatten(1, (k, num_roles))
+
+            image_tokens = context_tokens[:, :n, :]
 
         # add H, W dimensions to end, flatten batch and token (B, N, E) -> (BN, E, H, W)
-        b, n = image_tokens.shape[:2]
-        upscaled_embedding = image_tokens.view(*image_tokens.shape, 1, 1).flatten(0, 1)
+        # (per-prompt decoding: the leading axes are (B, K, N), the upscaling is done once per prompt.)
+        lead = image_tokens.shape[:-1]
+        upscaled_embedding = image_tokens.reshape(-1, image_tokens.shape[-1], 1, 1)
 
-        upscaled_embedding = self.output_upscaling(upscaled_embedding).unflatten(
-            0, (b, n)
-        )
+        upscaled_embedding = self.output_upscaling(upscaled_embedding).unflatten(0, lead)
 
         # The M mask heads are shared by the prompts: batch and prompt axes are merged only
         # for this call, (B, K, M, C) -> (BK, M, C) -> (BK, M, E) -> (B, K, M, E).
@@ -680,9 +731,10 @@ class MaskDecoder(torch.nn.Module):
             0, (b, k)
         )
 
-        # The upscaled tokens are computed once per token, not once per prompt.
+        # The upscaled tokens are computed once per token, not once per prompt (L4: once per
+        # prompt, each prompt with its own).
         masks = torch.einsum(
-            "bjae,bnehw->bjanhw",
+            "bjae,bjnehw->bjanhw" if self.per_prompt_decoding else "bjae,bnehw->bjanhw",
             mask_head_out,
             upscaled_embedding,
         )
@@ -715,7 +767,9 @@ class SegmentThoseThings(torch.nn.Module):
     - decoder_iou_head_hidden_dim (int): The hidden dimension for the IoU prediction head MLP.
     - num_masks (int): The number of masks to predict for each prompt.
     - geometry_mlp_hidden_dim (int): The hidden dimension of the three new MLPs (the two positional encoders and the prompt encoder).
-    - position_fourier_bands (int): 0 = the three MLPs receive the raw coordinates; B > 0 = the coordinates (token centers and prompts) are first expanded to sin / cos at B frequencies (see fourier_features).
+    - decoder_shared_mlp_position (bool): ONE learned MLP of (x, y, level) gives the position of the tokens of the context and of the prompts (level 0), with the same weights.
+    - decoder_prompt_as_token (bool): (goes with decoder_per_prompt_decoding) the prompt is a fifth token of the group of each prompt, [IoU, masks, prompt], instead of being added to the four output tokens, and the self-attention of the queries is restricted to the group of each prompt.
+    - decoder_per_prompt_decoding (bool): (goes with decoder_prompt_as_token) the decoder runs once per prompt on its own copy of the context, so the output of a prompt does not depend on the other prompts. The memory of the output grows with K x N.
 
     The number of tokens is not a parameter of the network any more (`num_tokens` was removed).
     """
@@ -738,7 +792,9 @@ class SegmentThoseThings(torch.nn.Module):
         decoder_iou_head_hidden_dim: int = 256,
         num_masks: int = 3,
         geometry_mlp_hidden_dim: int = 128,
-        position_fourier_bands: int = 0,
+        decoder_prompt_as_token: bool = False,
+        decoder_per_prompt_decoding: bool = False,
+        decoder_shared_mlp_position: bool = False,
     ):
         super().__init__()
 
@@ -753,7 +809,6 @@ class SegmentThoseThings(torch.nn.Module):
             num_heads=encoder_num_heads,
             act_layer=torch.nn.ReLU,
             pos_enc_hidden_dim=geometry_mlp_hidden_dim,
-            fourier_bands=position_fourier_bands,
         )
 
         self.mask_decoder = MaskDecoder(
@@ -770,7 +825,9 @@ class SegmentThoseThings(torch.nn.Module):
             iou_head_hidden_dim=decoder_iou_head_hidden_dim,
             pos_enc_hidden_dim=geometry_mlp_hidden_dim,
             prompt_enc_hidden_dim=geometry_mlp_hidden_dim,
-            fourier_bands=position_fourier_bands,
+            prompt_as_token=decoder_prompt_as_token,
+            per_prompt_decoding=decoder_per_prompt_decoding,
+            shared_mlp_position=decoder_shared_mlp_position,
         )
 
     def forward(
@@ -924,7 +981,9 @@ def build_segment_those_things(
     encoder_depth: int,
     encoder_embedding_dim: int,
     encoder_num_heads: int,
-    position_fourier_bands: int = 0,
+    decoder_prompt_as_token: bool = False,
+    decoder_per_prompt_decoding: bool = False,
+    decoder_shared_mlp_position: bool = False,
 ) -> SegmentThoseThings:
     return SegmentThoseThings(
         num_registers=1,
@@ -939,15 +998,22 @@ def build_segment_those_things(
         decoder_mask_head_depth=3,
         feature_dim=256,
         num_masks=3,
-        position_fourier_bands=position_fourier_bands,
+        decoder_prompt_as_token=decoder_prompt_as_token,
+        decoder_per_prompt_decoding=decoder_per_prompt_decoding,
+        decoder_shared_mlp_position=decoder_shared_mlp_position,
     )
 
 
 def build_segment_those_things_b(
-    token_size: int = 16, position_fourier_bands: int = 0
+    token_size: int = 16,
+    decoder_prompt_as_token: bool = False,
+    decoder_per_prompt_decoding: bool = False,
+    decoder_shared_mlp_position: bool = False,
 ) -> SegmentThoseThings:
     return build_segment_those_things(
-        position_fourier_bands=position_fourier_bands,
+        decoder_prompt_as_token=decoder_prompt_as_token,
+        decoder_per_prompt_decoding=decoder_per_prompt_decoding,
+        decoder_shared_mlp_position=decoder_shared_mlp_position,
         token_size=token_size,
         encoder_depth=12,
         encoder_embedding_dim=768,
@@ -956,10 +1022,15 @@ def build_segment_those_things_b(
 
 
 def build_segment_those_things_l(
-    token_size: int = 16, position_fourier_bands: int = 0
+    token_size: int = 16,
+    decoder_prompt_as_token: bool = False,
+    decoder_per_prompt_decoding: bool = False,
+    decoder_shared_mlp_position: bool = False,
 ) -> SegmentThoseThings:
     return build_segment_those_things(
-        position_fourier_bands=position_fourier_bands,
+        decoder_prompt_as_token=decoder_prompt_as_token,
+        decoder_per_prompt_decoding=decoder_per_prompt_decoding,
+        decoder_shared_mlp_position=decoder_shared_mlp_position,
         token_size=token_size,
         encoder_depth=24,
         encoder_embedding_dim=1024,
@@ -968,10 +1039,15 @@ def build_segment_those_things_l(
 
 
 def build_segment_those_things_h(
-    token_size: int = 16, position_fourier_bands: int = 0
+    token_size: int = 16,
+    decoder_prompt_as_token: bool = False,
+    decoder_per_prompt_decoding: bool = False,
+    decoder_shared_mlp_position: bool = False,
 ) -> SegmentThoseThings:
     return build_segment_those_things(
-        position_fourier_bands=position_fourier_bands,
+        decoder_prompt_as_token=decoder_prompt_as_token,
+        decoder_per_prompt_decoding=decoder_per_prompt_decoding,
+        decoder_shared_mlp_position=decoder_shared_mlp_position,
         token_size=token_size,
         encoder_depth=32,
         encoder_embedding_dim=1280,

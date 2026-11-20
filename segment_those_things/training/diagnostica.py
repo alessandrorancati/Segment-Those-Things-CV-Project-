@@ -136,7 +136,11 @@ def main(argv=None) -> None:
         num_workers=args.workers, worker_init_fn=single_thread_worker,
     )
 
-    model = MODELS[cfg["model"]](position_fourier_bands=cfg.get("fourier_bands", 0))
+    model = MODELS[cfg["model"]](
+        decoder_prompt_as_token=cfg.get("prompt_as_token", False),
+        decoder_per_prompt_decoding=cfg.get("per_prompt_decoding", False),
+        decoder_shared_mlp_position=cfg.get("shared_mlp_position", False),
+    )
     load_stt_weights(model, cfg["stt_weights"])
     checkpoint = torch.load(os.path.join(args.run, args.checkpoint), map_location="cpu", weights_only=False)
     load_trainable(model, checkpoint["trainable"])

@@ -5,7 +5,7 @@
 #     bash segment_those_things/training/cluster/lancia.sh fase2 4        (fase 2 con 4 blocchi sbloccati)
 #     bash segment_those_things/training/cluster/lancia.sh fase2dec 0     (fase 2 con 0 blocchi + decoder sbloccato)
 #     bash segment_those_things/training/cluster/lancia.sh prova decoder 0.1   (prova breve di diagnosi,
-#         solo su indicazione del coordinatore: encoder | decoder | entrambi | k4 | overfit, con il rho dato;
+#         solo su indicazione del coordinatore: encoder | decoder | entrambi | l4mlp | k4 | overfit, con il rho dato;
 #         un quarto argomento opzionale cambia il learning rate dei pesi di STT, per esempio 5e-5; un quinto
 #         limita il numero di prompt in allenamento, per esempio 4: la validazione resta a 100)
 # Se una run si è fermata per il limite di tempo, rilanciate LO STESSO comando: riprende da dove era.
@@ -48,15 +48,19 @@ case "$mode" in
             encoder) UNFREEZE="--unfrozen-blocks 12" ;;
             decoder) UNFREEZE="--unfreeze-decoder" ;;
             entrambi) UNFREEZE="--unfrozen-blocks 12 --unfreeze-decoder" ;;
-            # Come entrambi, ma i tre MLP nuovi ricevono le coordinate espanse in seni e coseni (8 frequenze).
-            fourier) UNFREEZE="--unfrozen-blocks 12 --unfreeze-decoder"; MORE="--fourier-bands 8" ;;
+            # L4-MLP: un solo MLP di posizione (ingresso x, y, livello) condiviso tra i token del contesto e i
+            # prompt (il prompt ha livello 0); il prompt e' un quinto token con auto-attenzione per prompt e il
+            # decoder gira una volta per prompt su una copia propria del contesto. La memoria dell'uscita cresce
+            # con K x N: il budget dei micro-batch e' piu' piccolo (cambia solo come si dividono le immagini).
+            l4mlp) UNFREEZE="--unfrozen-blocks 12 --unfreeze-decoder"
+                   MORE="--shared-mlp-position --prompt-as-token --per-prompt-decoding --budget 300000" ;;
             # Come entrambi, ma allenando con al massimo 4 prompt per immagine (la validazione resta a 100).
             k4) UNFREEZE="--unfrozen-blocks 12 --unfreeze-decoder"; MORE="--max-prompts 4 --val-max-prompts 100" ;;
             # Come entrambi, ma su sole 64 immagini e al massimo 4 prompt: la loss di TRAINING deve scendere
             # molto sotto il livello delle altre prove (se non succede, c'è un problema nella catena dati-modello-loss).
             overfit) UNFREEZE="--unfrozen-blocks 12 --unfreeze-decoder"; STEPS=400; EVALS=100; CKPT=200
                      MORE="--train-images 64 --max-prompts 4 --val-max-prompts 100" ;;
-            *) echo "ERRORE: scegliete encoder, decoder, entrambi, fourier, k4 o overfit"; exit 1 ;;
+            *) echo "ERRORE: scegliete encoder, decoder, entrambi, l4mlp, k4 o overfit"; exit 1 ;;
         esac
         # Come la fase 1 (stessi dati, stesso ordine, stesso riscaldamento), solo 2000 passi: le curve
         # si confrontano con quelle della fase 1 agli stessi passi.
@@ -79,7 +83,7 @@ case "$mode" in
         [ -z "${KEEP:-}" ] || MORE="$MORE --keep-every $KEEP"
         EXTRA="$LR_FASE1 --lr-blocks $LRB $UNFREEZE $MORE --eval-every $EVALS --ckpt-every $CKPT" ;;
     *)
-        echo "uso: bash lancia.sh smoke | fase1 <rho> | fase2 <blocchi> | fase2dec <blocchi> | prova <encoder|decoder|entrambi|fourier|k4|overfit> <rho>"; exit 1 ;;
+        echo "uso: bash lancia.sh smoke | fase1 <rho> | fase2 <blocchi> | fase2dec <blocchi> | prova <encoder|decoder|entrambi|l4mlp|k4|overfit> <rho>"; exit 1 ;;
 esac
 
 for f in $TARS "$STT_WEIGHTS"; do

@@ -51,7 +51,11 @@ from .sa1b import (
 from .stt_weights import freeze_pretrained, load_stt_weights, parameter_groups
 
 
-def build_tiny(position_fourier_bands: int = 0) -> SegmentThoseThings:
+def build_tiny(
+    decoder_prompt_as_token: bool = False,
+    decoder_per_prompt_decoding: bool = False,
+    decoder_shared_mlp_position: bool = False,
+) -> SegmentThoseThings:
     """A very small model for smoke tests on a CPU; not for real runs."""
     return SegmentThoseThings(
         num_registers=1,
@@ -67,7 +71,9 @@ def build_tiny(position_fourier_bands: int = 0) -> SegmentThoseThings:
         decoder_mask_head_depth=3,
         decoder_mlp_dim=64,
         decoder_iou_head_hidden_dim=32,
-        position_fourier_bands=position_fourier_bands,
+        decoder_prompt_as_token=decoder_prompt_as_token,
+        decoder_per_prompt_decoding=decoder_per_prompt_decoding,
+        decoder_shared_mlp_position=decoder_shared_mlp_position,
     )
 
 
@@ -88,8 +94,12 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--model", choices=MODELS, default="b")
     p.add_argument("--rho", type=float, required=True)
     p.add_argument("--unfrozen-blocks", type=int, default=0)
-    p.add_argument("--fourier-bands", type=int, default=0,
-                   help="0 = raw coordinates in the 3 new MLPs; B > 0 = sin/cos features at B frequencies")
+    p.add_argument("--shared-mlp-position", action="store_true",
+                   help="decoder: ONE learned MLP of (x, y, level) for the position of the tokens and of the prompts (level 0)")
+    p.add_argument("--prompt-as-token", action="store_true",
+                   help="decoder (goes with --per-prompt-decoding): the prompt is a fifth token of its group, self-attention only inside the group")
+    p.add_argument("--per-prompt-decoding", action="store_true",
+                   help="decoder (goes with --prompt-as-token): one decoder pass per prompt on its own copy of the context")
     p.add_argument("--unfreeze-decoder", action="store_true",
                    help="also train the whole mask decoder (lr of --lr-blocks)")
     p.add_argument("--steps", type=int, required=True, help="optimizer steps of THIS run")
@@ -220,7 +230,11 @@ def run(args: argparse.Namespace) -> str:
     train_end = args.val_images + args.train_images if args.train_images else len(dataset)
     train_indices = list(range(args.val_images, min(train_end, len(dataset))))
 
-    model = MODELS[args.model](position_fourier_bands=args.fourier_bands)
+    model = MODELS[args.model](
+        decoder_prompt_as_token=args.prompt_as_token,
+        decoder_per_prompt_decoding=args.per_prompt_decoding,
+        decoder_shared_mlp_position=args.shared_mlp_position,
+    )
     report = load_stt_weights(model, args.stt_weights)
     offset_steps = 0
     if args.resume_from:

@@ -159,21 +159,26 @@ def test_detailed_evaluation_and_the_diagnostic_report(env, capsys):
     assert all(r["spec"] is None for r in records if r["k"] == 1)
 
 
-def test_fourier_features_option_trains_resumes_and_chains_phases(env):
-    args = args_for(env, "four1", steps=2)
-    args.fourier_bands = 2
+def test_l4mlp_option_trains_resumes_and_chains_phases(env):
+    args = args_for(env, "mlp1", steps=2)
+    args.shared_mlp_position = True
+    args.prompt_as_token = True
+    args.per_prompt_decoding = True
     assert run(args) == "done"
-    assert json.load(open(env / "four1" / "config.json"))["fourier_bands"] == 2
-    state = torch.load(env / "four1" / "last.pt", weights_only=False)["trainable"]
-    first = state["image_encoder.pos_enc.layers.0.0.weight"]
-    assert first.shape[1] == 3 + 4 * 2  # the first layer of the positional encoder takes the features
-    # phase 2 from this checkpoint, with the same encoding, and the decoder unfrozen
-    nxt = args_for(env, "four2", resume_from=env / "four1" / "best.pt", steps=2, lr_new=1e-4, lr_blocks=1e-5)
-    nxt.fourier_bands = 2
+    config = json.load(open(env / "mlp1" / "config.json"))
+    assert config["shared_mlp_position"] and config["prompt_as_token"] and config["per_prompt_decoding"]
+    state = torch.load(env / "mlp1" / "last.pt", weights_only=False)["trainable"]
+    assert any(k.startswith("mask_decoder.position_mlp.") for k in state)
+    assert not any(k.startswith(("mask_decoder.pos_enc.", "mask_decoder.prompt_encoder.")) for k in state)
+    # phase 2 from this checkpoint, with the same options, and the decoder unfrozen
+    nxt = args_for(env, "mlp2", resume_from=env / "mlp1" / "best.pt", steps=2, lr_new=1e-4, lr_blocks=1e-5)
+    nxt.shared_mlp_position = True
+    nxt.prompt_as_token = True
+    nxt.per_prompt_decoding = True
     nxt.unfreeze_decoder = True
     assert run(nxt) == "done"
-    # a checkpoint made with the features cannot be loaded into a model without them
-    wrong = args_for(env, "four_wrong", resume_from=env / "four1" / "best.pt", steps=1)
+    # a checkpoint made with the options cannot be loaded into a model without them
+    wrong = args_for(env, "mlp_wrong", resume_from=env / "mlp1" / "best.pt", steps=1)
     with pytest.raises(RuntimeError):
         run(wrong)
 
