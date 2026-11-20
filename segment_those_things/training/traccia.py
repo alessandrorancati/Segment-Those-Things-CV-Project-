@@ -2,10 +2,12 @@
 Compares the runs of the two variants at the same steps: L0 (the run "k4", the reference) and L4-MLP
 (the run "l4mlp"). The older diagnostic runs (base, decoder, encoder, ...) are hidden by default.
 
-    python segment_those_things/training/traccia.py [cartella_runs] [--tutto] [--fino-a PASSI] [--solo L0,L4MLP]
+    python segment_those_things/training/traccia.py [cartella_runs] [--tutto] [--fino-a PASSI] [--solo L0,L4MLP] [--rho]
 
 The table stops at 8000 steps (the budget of the comparison; --fino-a changes it). With --tutto every run is shown again (phase 1 and all the runs/prova_*). The table has one column per
 run, each cell is "loss dice mIoU" of the validation set; below, the state of the training of every run.
+--rho shows only the runs of the choice of rho (prova_*_rho*_k16), one column per variant and rho (no limit
+of steps needed: pass --fino-a 12000 or more).
 Reads only the metrics.jsonl files: nothing is launched.
 """
 
@@ -20,6 +22,8 @@ BASE = "fase1_rho0.1"
 
 # The runs of the comparison: prova_k4_rho0.1 (L0) and prova_l4mlp_rho0.1_k4 (rho 0.1, K <= 4).
 LIVELLI = re.compile(r"^prova_(k4|l4mlp)_rho0\.1(_k4)?$")
+# The runs of the choice of rho: prova_entrambi_rho<rho>_k16 (L0) and prova_l4mlp_rho<rho>_k16 (L4-MLP).
+RHO_K16 = re.compile(r"^prova_(entrambi|l4mlp)_rho([0-9.]+)_k16$")
 ORDINE = ("L0 (k4)", "L4MLP")
 
 
@@ -38,17 +42,23 @@ def carica(cartella: str) -> Tuple[List[dict], Dict[int, dict]]:
 def nome_breve(nome: str) -> str:
     if nome == BASE:
         return "base"
+    scelta = RHO_K16.match(nome)
+    if scelta:
+        return ("L0" if scelta.group(1) == "entrambi" else "L4MLP") + " r" + scelta.group(2)
     trovato = LIVELLI.match(nome)
     if trovato:
         return "L0 (k4)" if trovato.group(1) == "k4" else trovato.group(1).upper()
     return re.sub(r"_rho[0-9.]+", "", nome.replace("prova_", ""))
 
 
-def righe_tabella(runs_dir: str, tutto: bool = False, fino_a: int = 8000, solo=None) -> List[str]:
-    corse = {BASE: carica(os.path.join(runs_dir, BASE))} if tutto else {}
+def righe_tabella(runs_dir: str, tutto: bool = False, fino_a: int = 8000, solo=None, rho: bool = False) -> List[str]:
+    corse = {BASE: carica(os.path.join(runs_dir, BASE))} if tutto and not rho else {}
     for d in sorted(glob.glob(os.path.join(runs_dir, "prova_*"))):
         nome = os.path.basename(d)
-        if tutto or LIVELLI.match(nome):
+        if rho:
+            if RHO_K16.match(nome):
+                corse[nome] = carica(d)
+        elif tutto or LIVELLI.match(nome) or RHO_K16.match(nome):
             corse[nome] = carica(d)
     if not corse:
         return ["Nessuna run dei livelli trovata in %s (con --tutto si vedono tutte le run)." % runs_dir]
@@ -117,6 +127,6 @@ if __name__ == "__main__":
         i = args.index("--solo")
         solo = {x.strip().upper() for x in args[i + 1].split(",")}
         del args[i : i + 2]
-    argomenti = [a for a in args if a != "--tutto"]
+    argomenti = [a for a in args if a not in ("--tutto", "--rho")]
     cartella = os.path.expanduser(argomenti[0] if argomenti else "~/progetto/runs")
-    print(chr(10).join(righe_tabella(cartella, tutto="--tutto" in args, fino_a=fino_a, solo=solo)))
+    print(chr(10).join(righe_tabella(cartella, tutto="--tutto" in args, fino_a=fino_a, solo=solo, rho="--rho" in args)))

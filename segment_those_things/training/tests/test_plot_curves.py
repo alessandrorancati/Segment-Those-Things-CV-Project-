@@ -158,3 +158,20 @@ def test_traccia_shows_by_default_only_the_runs_of_the_two_variants_up_to_8000_s
     later = chr(10).join(traccia.righe_tabella(str(tmp_path), fino_a=500, solo={"L0"}))
     header = [ln for ln in later.splitlines() if ln.strip().startswith("passo")][0]
     assert [c.strip() for c in header.split("|")[1:]] == ["L0 (k4)"]
+
+
+def test_traccia_rho_shows_only_the_runs_of_the_choice_of_rho(tmp_path):
+    from segment_those_things.training import traccia
+
+    fake_run(tmp_path, "prova_k4_rho0.1", steps=500, every=250)
+    fake_run(tmp_path, "prova_l4mlp_rho0.1_k4", steps=500, every=250)
+    for rho in ("0.2", "0.05", "0.1"):
+        fake_run(tmp_path, "prova_l4mlp_rho%s_k16" % rho, steps=500, every=250)
+    fake_run(tmp_path, "prova_entrambi_rho0.1_k16", steps=500, every=250)
+    out = chr(10).join(traccia.righe_tabella(str(tmp_path), rho=True, fino_a=12000))
+    header = [ln for ln in out.splitlines() if ln.strip().startswith("passo")][0]
+    assert [c.strip() for c in header.split("|")[1:]] == ["L0 r0.1", "L4MLP r0.05", "L4MLP r0.1", "L4MLP r0.2"]
+    assert "k4" not in out
+    # without --rho the new runs are also in the default table
+    default = chr(10).join(traccia.righe_tabella(str(tmp_path), fino_a=12000))
+    assert "L4MLP r0.05" in default and "L0 (k4)" in default
