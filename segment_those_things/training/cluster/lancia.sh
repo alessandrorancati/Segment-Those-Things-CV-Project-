@@ -1,9 +1,6 @@
 #!/bin/bash
 # Mette in coda una run di fine-tuning. Dalla cartella del progetto:
 #     bash segment_those_things/training/cluster/lancia.sh smoke          (prova breve, solo una volta)
-#     bash segment_those_things/training/cluster/lancia.sh fase1 0.1      (fase 1 con rho = 0.1)
-#     bash segment_those_things/training/cluster/lancia.sh fase2 4        (fase 2 con 4 blocchi sbloccati)
-#     bash segment_those_things/training/cluster/lancia.sh fase2dec 0     (fase 2 con 0 blocchi + decoder sbloccato)
 #     bash segment_those_things/training/cluster/lancia.sh prova decoder 0.1   (prova breve di diagnosi,
 #         solo su indicazione del coordinatore: encoder | decoder | entrambi | k4 | overfit, con il rho dato;
 #         un quarto argomento opzionale cambia il learning rate dei pesi di STT, per esempio 5e-5; un quinto
@@ -18,25 +15,6 @@ case "$mode" in
     smoke)
         OUT=runs/smoke; RHO=0.1; STEPS=200; TIME="01:00:00"; MAXMIN=50
         EXTRA="$LR_FASE1 --eval-every 100 --ckpt-every 100 --val-images 100" ;;
-    fase1)
-        RHO="${2:?indicate il rho, uno tra: ${RHOS[*]}}"
-        [[ " ${RHOS[*]} " == *" $RHO "* ]] || { echo "ERRORE: rho $RHO non previsto (${RHOS[*]})"; exit 1; }
-        OUT="runs/fase1_rho$RHO"; STEPS=$STEPS_FASE1; EXTRA="$LR_FASE1 --eval-every $EVAL_EVERY" ;;
-    fase2)
-        N="${2:?indicate il numero di blocchi, uno tra: ${BLOCKS[*]}}"
-        [[ " ${BLOCKS[*]} " == *" $N "* ]] || { echo "ERRORE: blocchi $N non previsti (${BLOCKS[*]})"; exit 1; }
-        RESUME="$DATA_DIR/fase1_best.pt"
-        [ -s "$RESUME" ] || { echo "ERRORE: manca $RESUME (il checkpoint della fase 1 che vi manda il coordinatore)"; exit 1; }
-        RHO=$("$ENV_BIN/python" -c "import sys, torch; print(torch.load(sys.argv[1], map_location='cpu', weights_only=False)['config']['rho'])" "$RESUME")
-        OUT="runs/fase2_n$N"; STEPS=$STEPS_FASE2; EXTRA="$LR_FASE2 --unfrozen-blocks $N --eval-every $EVAL_EVERY" ;;
-    fase2dec)
-        N="${2:?indicate il numero di blocchi, uno tra: ${BLOCKS[*]}}"
-        [[ " ${BLOCKS[*]} " == *" $N "* ]] || { echo "ERRORE: blocchi $N non previsti (${BLOCKS[*]})"; exit 1; }
-        RESUME="$DATA_DIR/fase1_best.pt"
-        [ -s "$RESUME" ] || { echo "ERRORE: manca $RESUME (il checkpoint della fase 1 che vi manda il coordinatore)"; exit 1; }
-        RHO=$("$ENV_BIN/python" -c "import sys, torch; print(torch.load(sys.argv[1], map_location='cpu', weights_only=False)['config']['rho'])" "$RESUME")
-        OUT="runs/fase2_n${N}_dec"; STEPS=$STEPS_FASE2
-        EXTRA="$LR_FASE2 --unfrozen-blocks $N --unfreeze-decoder --eval-every $EVAL_EVERY" ;;
     prova)
         WHAT="${2:?indicate cosa sbloccare: encoder | decoder | entrambi}"
         RHO="${3:?indicate il rho, uno tra: ${RHOS[*]}}"
@@ -58,8 +36,8 @@ case "$mode" in
                      MORE="--train-images 64 --max-prompts 4 --val-max-prompts 100" ;;
             *) echo "ERRORE: scegliete encoder, decoder, entrambi, fourier, k4 o overfit"; exit 1 ;;
         esac
-        # Come la fase 1 (stessi dati, stesso ordine, stesso riscaldamento), solo 2000 passi: le curve
-        # si confrontano con quelle della fase 1 agli stessi passi.
+        # Stessi dati, stesso ordine e stesso riscaldamento per tutte le prove (2000 passi se non diversamente
+        # indicato): le curve si confrontano agli stessi passi.
         # VALK=16 davanti al comando: la validazione si ferma a 16 prompt invece di 100 (piu' veloce, coerente con K<=16).
         if [ -n "$KMAX" ]; then MORE="$MORE --max-prompts $KMAX --val-max-prompts ${VALK:-100}"; SUFFIX="${SUFFIX}_k$KMAX"; fi
         # DA=runs/<altra_run>/last.pt davanti al comando parte dai pesi di un'altra run (per esempio per
@@ -79,7 +57,7 @@ case "$mode" in
         [ -z "${KEEP:-}" ] || MORE="$MORE --keep-every $KEEP"
         EXTRA="$LR_FASE1 --lr-blocks $LRB $UNFREEZE $MORE --eval-every $EVALS --ckpt-every $CKPT" ;;
     *)
-        echo "uso: bash lancia.sh smoke | fase1 <rho> | fase2 <blocchi> | fase2dec <blocchi> | prova <encoder|decoder|entrambi|fourier|k4|overfit> <rho>"; exit 1 ;;
+        echo "uso: bash lancia.sh smoke | prova <encoder|decoder|entrambi|fourier|k4|overfit> <rho>"; exit 1 ;;
 esac
 
 for f in $TARS "$STT_WEIGHTS"; do
