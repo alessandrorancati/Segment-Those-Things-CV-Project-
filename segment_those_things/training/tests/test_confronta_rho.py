@@ -66,3 +66,62 @@ def test_runs_without_the_log_by_k_do_not_break_the_table_or_the_figures(tmp_pat
     assert np.isnan(cr.tabella(g["L0"])[0]["miou_k1"])
     assert len(cr.salva_figure(g, str(tmp_path / "fig"))) == 2
     assert os.path.getsize(str(tmp_path / "fig" / "rho_l0_miou.png")) > 0
+
+
+DIAGNOSTICA = """Run runs/prova_l4mlp_rho0.2_k16, checkpoint last.pt, passo 12000
+Immagini valutate: 500
+
+1) mIoU in funzione della soglia sul logit (0 = probabilità 0,5)
+   soglia -1   mIoU 0.444
+   soglia +0   mIoU 0.444
+   soglia +1   mIoU 0.390
+
+2) Candidata scelta dal modello e migliore delle 3 (soglia 0)
+   scelta dal modello   mIoU 0.444
+   migliore delle 3     mIoU 0.556
+
+3) Per numero di prompt K (soglia 0)
+   K         immagini     mIoU  migliore     Dice
+   1             156    0.505     0.635    0.269
+   2-4           161    0.428     0.548    0.337
+   5-8            91    0.432     0.516    0.351
+   9-12           53    0.382     0.479    0.376
+   13-16          39    0.378     0.476    0.395
+
+4) Il modello distingue i prompt? (344 immagini con 2-16 prompt, soglia 0)
+   IoU della maschera di un prompt con il SUO bersaglio:          0.416
+   IoU con il migliore tra i bersagli degli ALTRI prompt:          0.030
+   somiglianza tra le maschere PREDETTE di prompt diversi:         0.012
+   somiglianza tra le maschere VERE di prompt diversi (riferimento): 0.003
+
+   Per fascia di K:   K       immagini    proprio      altri sim.predetta     sim.vera
+                      2            86      0.440      0.003        0.008        0.000
+                      5-16        183      0.406      0.049        0.013        0.004
+
+Dice (loss di maschera, migliore candidata) su tutte le immagini: 0.327
+"""
+
+
+def test_the_text_of_the_diagnostic_is_read_back(tmp_path):
+    d = cr.Diagnostica(DIAGNOSTICA)
+    assert (d.variante, d.rho, d.passo, d.checkpoint) == ("L4-MLP", 0.2, 12000, "last.pt")
+    assert d.miou == 0.444 and d.miou_soglia[1] == 0.39 and d.scelta == 0.444 and d.migliore == 0.556
+    assert [r["k"] for r in d.per_k] == ["1", "2-4", "5-8", "9-12", "13-16"]
+    assert d.per_k[2] == {"k": "5-8", "immagini": 91, "miou": 0.432, "migliore": 0.516, "dice": 0.351}
+    assert d.specificita == {"proprio": 0.416, "altri": 0.03, "somiglianza_predetta": 0.012, "somiglianza_vera": 0.003}
+    assert [r["k"] for r in d.specificita_per_k] == ["2", "5-16"] and d.specificita_per_k[1]["proprio"] == 0.406
+
+
+def test_diagnostics_are_found_anywhere_and_other_text_files_are_ignored(tmp_path):
+    (tmp_path / "a" / "diag_rho").mkdir(parents=True)
+    (tmp_path / "a" / "diag_rho" / "x.txt").write_text(DIAGNOSTICA, encoding="utf-8")
+    (tmp_path / "a" / "note.txt").write_text("not a diagnostic", encoding="utf-8")
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "copia.txt").write_text(DIAGNOSTICA, encoding="utf-8")  # the same run handed in twice
+    other = DIAGNOSTICA.replace("prova_l4mlp_rho0.2", "prova_entrambi_rho0.1")
+    (tmp_path / "b" / "l0.txt").write_text(other, encoding="utf-8")
+    g = cr.carica_diagnostiche(str(tmp_path))
+    assert list(g) == ["L0", "L4-MLP"] and len(g["L4-MLP"]) == 1
+    row = cr.tabella_diagnostica(g["L4-MLP"])[0]
+    assert row["K=9-12"] == 0.382 and row["proprio"] == 0.416
+    assert len(cr.salva_figure({}, str(tmp_path / "fig"), diagnostiche=g)) == 2

@@ -157,7 +157,8 @@ def grafico_per_fasce(corse: Sequence[Corsa], finestra: int = 3):
     return fig
 
 
-def salva_figure(gruppi: Dict[str, List[Corsa]], cartella: str, ultime: int = 5) -> List[str]:
+def salva_figure(gruppi: Dict[str, List[Corsa]], cartella: str, ultime: int = 5,
+                 diagnostiche: Optional[Dict[str, Sequence["Diagnostica"]]] = None) -> List[str]:
     """PNG for the paper: for every variant the curves of rho and the curves by band of K."""
     import matplotlib
 
@@ -179,4 +180,144 @@ def salva_figure(gruppi: Dict[str, List[Corsa]], cartella: str, ultime: int = 5)
         fig.savefig(p, dpi=150, bbox_inches="tight")
         plt.close(fig)
         fatti.append(p)
+    for variante, diag in (diagnostiche or {}).items():
+        fig = grafico_diagnostica(diag)
+        p = os.path.join(cartella, "rho_%s_diagnostica.png" % variante.lower().replace("-", ""))
+        fig.savefig(p, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+        fatti.append(p)
     return fatti
+
+
+# --------------------------------------------------------------------------- end-of-run diagnostics
+# The text printed by `diagnostica.py` (one file per run, saved with `| tee`) is read back here.
+
+RIGA_RUN = re.compile(r"^Run (\S+?), checkpoint (\S+), passo (\d+)")
+NUMERO = r"([0-9]+\.[0-9]+)"
+RIGA_K3 = re.compile(r"^\s+(\d+(?:-\d+)?)\s+(\d+)\s+" + NUMERO + r"\s+" + NUMERO + r"\s+" + NUMERO + r"\s*$")
+RIGA_K4 = re.compile(
+    r"^\s+(\d+(?:-\d+)?)\s+(\d+)\s+" + NUMERO + r"\s+" + NUMERO + r"\s+" + NUMERO + r"\s+" + NUMERO + r"\s*$"
+)
+SPEC = (
+    ("proprio", r"con il SUO bersaglio:\s+" + NUMERO),
+    ("altri", r"degli ALTRI prompt:\s+" + NUMERO),
+    ("somiglianza_predetta", r"PREDETTE di prompt diversi:\s+" + NUMERO),
+    ("somiglianza_vera", r"\(riferimento\):\s+" + NUMERO),
+)
+
+
+class Diagnostica:
+    def __init__(self, testo: str):
+        prima = testo.splitlines()[0] if testo.strip() else ""
+        trovato = RIGA_RUN.match(prima)
+        if not trovato:
+            raise ValueError("non e' l'output di diagnostica.py")
+        nome = os.path.basename(trovato.group(1).rstrip("/"))
+        corsa = NOME_RUN.match(nome)
+        if not corsa:
+            raise ValueError("run non riconosciuta: %s" % nome)
+        self.variante, self.rho = VARIANTI[corsa.group(1)], float(corsa.group(2))
+        self.checkpoint, self.passo = trovato.group(2), int(trovato.group(3))
+        self.miou_soglia: Dict[int, float] = {}
+        self.scelta = self.migliore = float("nan")
+        self.per_k: List[dict] = []
+        self.specificita: Dict[str, float] = {}
+        self.specificita_per_k: List[dict] = []
+        sezione = ""
+        for riga in testo.splitlines():
+            if re.match(r"^[1-4]\) ", riga):
+                sezione = riga[0]
+                continue
+            if sezione == "1":
+                m = re.search(r"soglia ([+-]?\d+)\s+mIoU " + NUMERO, riga)
+                if m:
+                    self.miou_soglia[int(m.group(1))] = float(m.group(2))
+            elif sezione == "2":
+                m = re.search(r"(scelta dal modello|migliore delle 3)\s+mIoU " + NUMERO, riga)
+                if m:
+                    if m.group(1).startswith("scelta"):
+                        self.scelta = float(m.group(2))
+                    else:
+                        self.migliore = float(m.group(2))
+            elif sezione == "3":
+                m = RIGA_K3.match(riga)
+                if m:
+                    self.per_k.append({"k": m.group(1), "immagini": int(m.group(2)), "miou": float(m.group(3)),
+                                       "migliore": float(m.group(4)), "dice": float(m.group(5))})
+            elif sezione == "4":
+                for chiave, regex in SPEC:
+                    m = re.search(regex, riga)
+                    if m:
+                        self.specificita[chiave] = float(m.group(1))
+                m = RIGA_K4.match(riga)
+                if m:
+                    self.specificita_per_k.append({
+                        "k": m.group(1), "immagini": int(m.group(2)), "proprio": float(m.group(3)),
+                        "altri": float(m.group(4)), "somiglianza_predetta": float(m.group(5))})
+
+    @property
+    def miou(self) -> float:
+        """The mIoU with the threshold 0 (the one used in the comparison)."""
+        return self.miou_soglia.get(0, float("nan"))
+
+
+def carica_diagnostiche(radice: str) -> Dict[str, List[Diagnostica]]:
+    """Every text file under `radice` that is the output of diagnostica.py, grouped by variant, sorted by rho.
+    If the same run, step and checkpoint appear twice, the first is kept."""
+    viste, gruppi = set(), {}
+    for percorso in sorted(glob.glob(os.path.join(radice, "**", "*.txt"), recursive=True)):
+        try:
+            with open(percorso, encoding="utf-8") as f:
+                d = Diagnostica(f.read())
+        except (ValueError, UnicodeDecodeError):
+            continue
+        chiave = (d.variante, d.rho, d.passo, d.checkpoint)
+        if chiave in viste:
+            continue
+        viste.add(chiave)
+        gruppi.setdefault(d.variante, []).append(d)
+    return {v: sorted(g, key=lambda x: x.rho) for v, g in sorted(gruppi.items())}
+
+
+def tabella_diagnostica(diagnostiche: Sequence[Diagnostica]) -> List[dict]:
+    """One row per rho: mIoU (threshold 0), best of the three candidates, mIoU per band of K, and the specificity."""
+    righe = []
+    for d in diagnostiche:
+        riga = {"rho": d.rho, "passo": d.passo, "miou": d.miou, "migliore_delle_3": d.migliore}
+        for r in d.per_k:
+            riga["K=" + r["k"]] = r["miou"]
+        riga.update({k: d.specificita.get(k, float("nan")) for k, _ in SPEC})
+        righe.append(riga)
+    return righe
+
+
+def grafico_diagnostica(diagnostiche: Sequence[Diagnostica]):
+    """Left: mIoU per band of K, one group of bars per band, one bar per rho. Right: the mask of a prompt against
+    its own target and against the targets of the other prompts (a model that ignores the prompt has them equal)."""
+    import matplotlib.pyplot as plt
+
+    fasce = [r["k"] for r in diagnostiche[0].per_k]
+    fig, (a, b) = plt.subplots(1, 2, figsize=(12, 4.2), gridspec_kw={"width_ratios": [2, 1]})
+    larghezza = 0.8 / len(diagnostiche)
+    for i, d in enumerate(diagnostiche):
+        valori = {r["k"]: r["miou"] for r in d.per_k}
+        x = [j + (i - (len(diagnostiche) - 1) / 2) * larghezza for j in range(len(fasce))]
+        a.bar(x, [valori.get(f, float("nan")) for f in fasce], larghezza, label="rho = %g" % d.rho)
+    a.set_xticks(range(len(fasce)))
+    a.set_xticklabels(["K = " + f for f in fasce])
+    a.set_ylabel("mIoU (soglia 0)")
+    a.set_title("%s: mIoU per numero di prompt" % diagnostiche[0].variante)
+    a.grid(axis="y", alpha=0.3)
+    a.legend(loc="upper right")
+    x = np.arange(len(diagnostiche))
+    b.bar(x - 0.2, [d.specificita.get("proprio", float("nan")) for d in diagnostiche], 0.4, label="proprio bersaglio")
+    b.bar(x + 0.2, [d.specificita.get("altri", float("nan")) for d in diagnostiche], 0.4, label="bersagli degli altri")
+    b.set_xticks(x)
+    b.set_xticklabels(["rho = %g" % d.rho for d in diagnostiche])
+    b.set_ylabel("IoU")
+    b.set_title("Distingue i prompt?")
+    b.set_ylim(0, max(0.05, np.nanmax([d.specificita.get("proprio", 0.0) for d in diagnostiche])) * 1.35)  # room for the legend
+    b.grid(axis="y", alpha=0.3)
+    b.legend(loc="upper right", fontsize=8)
+    fig.tight_layout()
+    return fig
