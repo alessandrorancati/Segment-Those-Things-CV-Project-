@@ -1,17 +1,19 @@
 """
-Diagnostics of a run from its last checkpoint: where is the quality lost?
+Diagnostics of a run from a checkpoint: where is the quality lost?
 
-    python -m segment_those_things.training.diagnostica runs/prova_k4_rho0.1 [--images 200]
+    python -m segment_those_things.training.diagnostics runs/prova_k4_rho0.1 [--images 200]
 
-It re-evaluates the validation images of the run (same ones, same prompts) and prints, in Italian:
+It re-evaluates the validation images of the run (same ones, same prompts) and prints:
 
   1. the mIoU for several thresholds on the logit: if it is much higher for a negative threshold the
      model is right but too cautious (it produces masks that are too small);
   2. the mIoU of the candidate chosen by the model against the best of its 3 candidates: if the
      second is much higher, the problem is the choice (the predicted IoU), not the masks;
-  3. the results by number of prompts K: where the model fails (many prompts? few?).
+  3. the results by number of prompts K: where the model fails (many prompts? few?);
+  4. whether the model tells the prompts apart: the mask of a prompt against its own target and against
+     the targets of the other prompts.
 
-It needs a GPU (a few minutes); it changes nothing.
+It needs a GPU (a few minutes); it changes nothing. The text it prints is read back by `compare_rho.py`.
 """
 
 import argparse
@@ -76,43 +78,43 @@ def summarize(records: List[dict]) -> Dict[str, object]:
 
 
 def report(summary: Dict[str, object]) -> List[str]:
-    lines = [f"Immagini valutate: {summary['images']}", ""]
-    lines.append("1) mIoU in funzione della soglia sul logit (0 = probabilità 0,5)")
+    lines = [f"Images evaluated: {summary['images']}", ""]
+    lines.append("1) mIoU as a function of the logit threshold (0 = probability 0.5)")
     for t, v in summary["miou_by_threshold"].items():
-        lines.append("   soglia %+.0f   mIoU %.3f" % (t, v))
-    lines += ["", "2) Candidata scelta dal modello e migliore delle 3 (soglia 0)"]
-    lines.append("   scelta dal modello   mIoU %.3f" % summary["miou_by_threshold"][0.0])
-    lines.append("   migliore delle 3     mIoU %.3f" % summary["oracle"])
-    lines += ["", "3) Per numero di prompt K (soglia 0)"]
-    lines.append("   %-9s %7s %8s %9s %8s" % ("K", "immagini", "mIoU", "migliore", "Dice"))
+        lines.append("   threshold %+.0f   mIoU %.3f" % (t, v))
+    lines += ["", "2) Candidate chosen by the model and best of the 3 (threshold 0)"]
+    lines.append("   chosen by the model   mIoU %.3f" % summary["miou_by_threshold"][0.0])
+    lines.append("   best of the 3         mIoU %.3f" % summary["oracle"])
+    lines += ["", "3) By number of prompts K (threshold 0)"]
+    lines.append("   %-9s %7s %8s %9s %8s" % ("K", "images", "mIoU", "best", "Dice"))
     for (lo, hi), v in summary["by_k"].items():
         name = str(lo) if lo == hi else f"{lo}-{hi}"
         lines.append("   %-9s %7d %8.3f %9.3f %8.3f" % (name, v["images"], v["miou"], v["oracle"], v["dice"]))
     lines.append("")
     spec = summary.get("specificity")
     if spec:
-        lines.append("4) Il modello distingue i prompt? (%d immagini con 2-16 prompt, soglia 0)" % spec["images"])
-        lines.append("   IoU della maschera di un prompt con il SUO bersaglio:          %.3f" % spec["own"])
-        lines.append("   IoU con il migliore tra i bersagli degli ALTRI prompt:          %.3f" % spec["other"])
-        lines.append("   somiglianza tra le maschere PREDETTE di prompt diversi:         %.3f" % spec["pred_similarity"])
-        lines.append("   somiglianza tra le maschere VERE di prompt diversi (riferimento): %.3f" % spec["gt_similarity"])
-        lines.append("   (se il modello ignorasse quale prompt sta risolvendo: la somiglianza predetta sarebbe")
-        lines.append("    molto più alta di quella vera, e i due IoU di sopra quasi uguali)")
+        lines.append("4) Does the model tell the prompts apart? (%d images with 2-16 prompts, threshold 0)" % spec["images"])
+        lines.append("   IoU of the mask of a prompt with ITS OWN target:                %.3f" % spec["own"])
+        lines.append("   IoU with the best of the targets of the OTHER prompts:          %.3f" % spec["other"])
+        lines.append("   similarity between the PREDICTED masks of different prompts:    %.3f" % spec["pred_similarity"])
+        lines.append("   similarity between the TRUE masks of different prompts (reference): %.3f" % spec["gt_similarity"])
+        lines.append("   (if the model ignored which prompt it is solving: the predicted similarity would be")
+        lines.append("    much higher than the true one, and the two IoU above almost equal)")
         lines.append("")
-        lines.append("   Per fascia di K:   %-7s %7s %10s %10s %12s %12s" % (
-            "K", "immagini", "proprio", "altri", "sim.predetta", "sim.vera"))
+        lines.append("   By band of K:      %-7s %7s %10s %10s %12s %12s" % (
+            "K", "images", "own", "others", "pred.sim.", "true sim."))
         for (lo, hi), v in summary.get("specificity_by_k", {}).items():
             name = str(lo) if lo == hi else f"{lo}-{hi}"
             lines.append("                      %-7s %7d %10.3f %10.3f %12.3f %12.3f" % (
                 name, v["images"], v["own"], v["other"], v["pred_similarity"], v["gt_similarity"]))
         lines.append("")
-    lines.append("Dice (loss di maschera, migliore candidata) su tutte le immagini: %.3f" % summary["dice"])
+    lines.append("Dice (mask loss, best candidate) on all the images: %.3f" % summary["dice"])
     return lines
 
 
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("run", help="cartella della run (con config.json e il checkpoint)")
+    p.add_argument("run", help="folder of the run (with config.json and the checkpoint)")
     p.add_argument("--checkpoint", default="last.pt")
     p.add_argument("--images", type=int, default=200)
     p.add_argument("--workers", type=int, default=4)
@@ -146,7 +148,7 @@ def main(argv=None) -> None:
     checkpoint = torch.load(os.path.join(args.run, args.checkpoint), map_location="cpu", weights_only=False)
     load_trainable(model, checkpoint["trainable"])
     model.to(device)
-    print(f"Run {args.run}, checkpoint {args.checkpoint}, passo {checkpoint['step']}")
+    print(f"Run {args.run}, checkpoint {args.checkpoint}, step {checkpoint['step']}")
 
     records = evaluate_detailed(model, foveator, loader, device, amp, thresholds=THRESHOLDS)
     print("\n".join(report(summarize(records))))

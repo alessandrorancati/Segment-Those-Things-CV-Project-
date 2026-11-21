@@ -20,5 +20,5 @@ runs/
 consegne/
 figure_finetuning/
 sttcode.tar.gz
-consegne_rho/
-figure_rho/
+rho_data/
+rho_figures/

@@ -129,7 +129,7 @@ def test_diagnostic_options_train_on_few_images_and_small_k_with_the_same_valida
 
 
 def test_detailed_evaluation_and_the_diagnostic_report(env, capsys):
-    from segment_those_things.training import diagnostica
+    from segment_those_things.training import compare_rho, diagnostics
     from segment_those_things.training.evaluate import evaluate_detailed
     from segment_those_things.training.sa1b import SA1BDataset, StepCollator, validation_items
     from segment_those_things.training.train import build_tiny, load_trainable
@@ -150,12 +150,16 @@ def test_detailed_evaluation_and_the_diagnostic_report(env, capsys):
         assert 1 <= r["k"] <= 3 and r["oracle"] >= r["miou"][0.0] - 1e-6  # the best of 3 is never worse
         assert r["miou"][100.0] == 0.0  # nothing above a huge threshold: empty prediction
         assert r["miou"][-100.0] > 0.0  # everything foreground: the intersection is the whole mask
-    summary = diagnostica.summarize(records)
+    summary = diagnostics.summarize(records)
     assert summary["images"] == len(records) and summary["by_k"]
-    text = chr(10).join(diagnostica.report(summary))
-    assert "soglia" in text and "migliore delle 3" in text and "Per numero di prompt" in text
-    assert any(r["spec"] for r in records) and "distingue i prompt" in text  # images with 2-3 prompts exist
-    assert "Per fascia di K" in text and summary["specificity_by_k"]  # the same measure split by K
+    text = chr(10).join(diagnostics.report(summary))
+    assert "threshold" in text and "best of the 3" in text and "By number of prompts" in text
+    assert any(r["spec"] for r in records) and "tell the prompts apart" in text  # images with 2-3 prompts exist
+    parsed = compare_rho.Diagnostics("Run runs/prova_l4mlp_rho0.1_k16, checkpoint last.pt, step 7" + chr(10) + text)
+    assert parsed.step == 7 and parsed.by_k and parsed.specificity_by_k
+    assert abs(parsed.miou - summary["miou_by_threshold"][0.0]) < 1e-3 and abs(parsed.best - summary["oracle"]) < 1e-3
+    assert set(parsed.specificity) == {"own", "others", "pred_similarity", "true_similarity"}
+    assert "By band of K" in text and summary["specificity_by_k"]  # the same measure split by K
     assert all(r["spec"] is None for r in records if r["k"] == 1)
 
 
