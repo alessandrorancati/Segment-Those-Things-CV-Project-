@@ -24,23 +24,20 @@ Se serve la VPN dell'università per raggiungere il cluster, attivatela prima.
 
 ## Chi fa cosa
 
-Il **coordinatore** (A) è chi raccoglie i risultati; **B** è l'altro membro.
+Si confrontano due varianti del modello: **L4-MLP** (la fa A) e **L0**, il modello di partenza (la fa B). Il **coordinatore** (A) è chi raccoglie i risultati; **B** è l'altro membro.
 
-| Passo | A (coordinatore) | B |
+| Passo | A (coordinatore, L4-MLP) | B (L0) |
 |---|---|---|
-| 0. Pacchetto del codice | prepara e condivide | – |
+| 0. Pacchetto del codice | prepara e condivide (uno per variante) | – |
 | 1–3. Codice, ambiente, dati | sì | sì |
-| 4. Prova breve (smoke test) | sì, una volta (già fatta) | – |
-| 5. Fase 1 | rho = **0.1** e rho = **0.2** | rho = **0.05** |
-| 6. Consegna fase 1 | sì | sì |
-| 7. Scelta di rho | sì | – |
-| 8. Ricezione checkpoint fase 1 | sì | sì |
-| 9. Fase 2 | blocchi **0**, **2** e **12** | blocchi **4** e **8** |
-| 10. Consegna fase 2 | sì | sì |
+| 4. Prova breve (smoke test) | già fatta | – |
+| 5. Tre run di rho | rho 0.05, 0.1, 0.2 con L4-MLP | rho 0.05, 0.1, 0.2 con L0 |
+| 6. Consegna e scelta di rho | sì | sì (consegna) |
+| 7. Run lunga | sul rho migliore di L4-MLP | sul rho migliore di L0 |
 
-Ogni account può avere al massimo 2 job in esecuzione contemporaneamente (e fino a 4 in coda). A lancia due run in fase 1 e tre in fase 2: la terza resta in coda (`PD`) e parte da sola appena una delle altre due finisce.
+Ogni account può avere al massimo 2 job in esecuzione contemporaneamente (e fino a 4 in coda). Delle tre run di rho, la terza resta in coda (`PD`) e parte da sola appena una delle altre due finisce.
 
-**Tempi indicativi** (misurati con la prova breve: circa 3 secondi per passo): preparazione 1 ora; download e decompressione dei dati 20–50 minuti; fase 1 circa 10–16 ore per run (rho più grande = più lenta; le run dello stesso account girano in parallelo); fase 2 circa 5–6 ore per run, circa 10–12 ore per A che ne ha tre. A questi si aggiunge l'attesa in coda, che dipende da quanti altri studenti usano il cluster.
+**Tempi indicativi**: preparazione 1 ora; download e decompressione dei dati 20–50 minuti; ogni run di rho (12000 passi con al massimo 16 prompt) circa 7 ore; la run lunga (150000 passi) circa 4 giorni, in job da 24 ore concatenati. A questi si aggiunge l'attesa in coda, che dipende da quanti altri studenti usano il cluster.
 
 ---
 
@@ -181,31 +178,27 @@ bash segment_those_things/training/cluster/stato.sh
 tail -n 40 logs/train_*.out
 ```
 
-In base ai tempi misurati potrebbero cambiare il numero di passi o la memoria per passo. In quel caso viene preparato un nuovo pacchetto, e tutti ripetono il passo 1 prima della fase 1.
+In base ai tempi misurati potrebbero cambiare il numero di passi o la memoria per passo. In quel caso viene preparato un nuovo pacchetto, e tutti ripetono il passo 1 prima delle run di rho.
 
-**Non lanciate la fase 1 prima che la prova breve sia andata a buon fine.**
+**Non lanciate le run di rho prima che la prova breve sia andata a buon fine.**
 
 ---
 
-## Passo 5 — Fase 1 (tutti)
+## Passo 5 — Tre run di rho (tutti)
 
-Ognuno lancia le run con i **propri** valori di rho (tabella "Chi fa cosa"):
+Ogni run dura circa 7 ore (12000 passi, al massimo 16 prompt in allenamento e in validazione, a partire dai pesi di STT). Si lanciano tutte e tre insieme: due partono subito e la terza parte da sola quando si libera un posto. **Non cambiate nessun parametro.**
 
 **[CLUSTER]**
 ```
 cd ~/progetto
-# A (due run, in parallelo):
-bash segment_those_things/training/cluster/lancia.sh fase1 0.1
-bash segment_those_things/training/cluster/lancia.sh fase1 0.2
-# B:
-bash segment_those_things/training/cluster/lancia.sh fase1 0.05
+# L4-MLP (A), con il pacchetto sttcode_l4mlp.tar.gz:
+VALK=16 PASSI=12000 bash segment_those_things/training/cluster/lancia.sh prova l4mlp 0.1 1e-5 16
+VALK=16 PASSI=12000 bash segment_those_things/training/cluster/lancia.sh prova l4mlp 0.05 1e-5 16
+VALK=16 PASSI=12000 bash segment_those_things/training/cluster/lancia.sh prova l4mlp 0.2 1e-5 16
+# L0 (B), con il pacchetto sttcode_main_L0.tar.gz: stessi comandi con `entrambi` al posto di `l4mlp`
 ```
 
-Eseguite **solo le righe che vi riguardano**. Il comando risponde con `Submitted batch job ...` e `messa in coda`.
-
-Potete chiudere la connessione: il job continua da solo.
-
-**Un controllo dopo 2–3 ore.** In `stato.sh` la migliore mIoU deve salire da una valutazione all'altra (all'inizio vale circa 0,03). Se dopo 3 ore è ancora intorno a quel valore, avvisate il coordinatore prima di lasciare andare avanti la run.
+Eseguite **solo le righe che vi riguardano**. Ogni comando risponde con `Submitted batch job ...`. Potete chiudere la connessione: i job continuano da soli.
 
 ### Controllare lo stato
 
@@ -220,6 +213,12 @@ Mostra:
 - i job in coda (`PD` = in attesa di una GPU, `R` = in esecuzione);
 - per ogni run: passi fatti/totali, `COMPLETATA` oppure `da rilanciare / in corso`, la migliore mIoU finora e i secondi per passo.
 
+Per confrontare le curve dei tre rho:
+
+```
+~/envs/exp2/bin/python segment_those_things/training/traccia.py --rho --fino-a 12000
+```
+
 ### Se la run non è finita ma non c'è nessun job in coda
 
 Il job si ferma da solo dopo circa 23 ore per il limite del cluster, oppure può essere stato interrotto. In questo caso **rilanciate esattamente lo stesso comando**: la run riprende dall'ultimo salvataggio, senza perdere il lavoro fatto.
@@ -228,93 +227,35 @@ Lo script si rifiuta di lanciare una run già in coda o già completata, quindi 
 
 ---
 
-## Passo 6 — Consegna dei risultati della fase 1 (tutti)
+## Passo 6 — Consegna e scelta di rho (tutti, poi il coordinatore sul PC)
 
-Quando **tutte** le vostre run della fase 1 sono `COMPLETATA`:
-
-**[CLUSTER]**
-```
-cd ~/progetto
-bash segment_those_things/training/cluster/consegna.sh fase1
-```
-
-Lo script crea `~/consegna_fase1_MATRICOLA.tar.gz` (pochi MB) e stampa il comando per scaricarlo. Sul PC:
-
-**[PC]**
-```
-scp MATRICOLA@INDIRIZZO_DEL_CLUSTER:~/consegna_fase1_MATRICOLA.tar.gz .
-```
-
-Caricate il file nella cartella condivisa del gruppo.
-
----
-
-## Passo 7 — Scelta di rho (solo A, sul PC)
-
-1. Scaricate le due consegne della fase 1 (la vostra e quella di B) nella cartella `consegne/` del progetto (accanto a `segment_those_things/`; createla se non c'è).
-2. Aprite il notebook `segment_those_things/training/risultati_finetuning.ipynb` ed eseguite tutte le celle.
-3. Il notebook mostra la tabella della fase 1 e scrive il **rho scelto** (quello con la mIoU di validazione più alta) e il percorso di un file `best.pt`.
-4. Copiate quel file, rinominatelo **`fase1_best.pt`** e caricatelo nella cartella condivisa.
-
----
-
-## Passo 8 — Ricevere il checkpoint della fase 1 (tutti)
-
-Scaricate `fase1_best.pt` dalla cartella condivisa e copiatelo sul cluster, **esattamente con questo nome e in questa cartella**:
-
-**[PC]**
-```
-scp fase1_best.pt MATRICOLA@INDIRIZZO_DEL_CLUSTER:~/stt_data/fase1_best.pt
-```
-
-Tutti devono usare lo stesso file: è il punto di partenza comune della fase 2. Il valore di rho è salvato al suo interno, non va indicato.
-
----
-
-## Passo 9 — Fase 2 (tutti)
-
-Ognuno lancia le proprie run (tabella "Chi fa cosa"):
+Quando le tre run sono `COMPLETATA` (se una si ferma per il limite di tempo, rilanciate lo stesso comando), ognuno fa la diagnostica delle sue tre run e impacchetta le metriche.
 
 **[CLUSTER]**
 ```
 cd ~/progetto
-# A (tre run: la terza resta in coda e parte quando si libera un posto):
-bash segment_those_things/training/cluster/lancia.sh fase2 0
-bash segment_those_things/training/cluster/lancia.sh fase2 2
-bash segment_those_things/training/cluster/lancia.sh fase2 12
-# B:
-bash segment_those_things/training/cluster/lancia.sh fase2 4
-bash segment_those_things/training/cluster/lancia.sh fase2 8
+mkdir -p ~/diag_rho
+srun --partition=stud --qos=stud --gres=gpu:4g.40gb:1 --cpus-per-task=4 --time=01:30:00 --export=ALL \
+  bash -c 'for r in 0.05 0.1 0.2; do echo "=== rho $r ==="; $HOME/envs/exp2/bin/python -m segment_those_things.training.diagnostica runs/prova_NOME_rho${r}_k16 --checkpoint last.pt --images 500 | tee $HOME/diag_rho/NOME_rho${r}.txt; done'
+bash segment_those_things/training/cluster/impacchetta_rho.sh
+tar czf ~/dati_rho.tar.gz -C ~ metriche_rho_$(whoami).tar.gz diag_rho
 ```
 
-Lo stato si controlla e le run si rilanciano esattamente come nella fase 1. La run in attesa del suo turno compare in `stato.sh` come `PD` con motivo `QOSMaxJobsPerUserLimit` (o simile): è normale.
+Sostituite `NOME` con `l4mlp` (L4-MLP) o `entrambi` (L0). Il file `~/dati_rho.tar.gz` si scarica con `scp` e si manda al coordinatore, che lo mette (insieme a quello di B, decompresso) nella cartella `consegne_rho/` del progetto e apre il notebook `segment_those_things/training/risultati_rho.ipynb`: mostra le curve, le tabelle per numero di prompt e il rho migliore di ciascuna variante, e salva le figure in `figure_rho/`.
 
 ---
 
-## Passo 10 — Consegna della fase 2 e risultati finali
+## Passo 7 — Run lunga (tutti, sul rho scelto)
 
-Quando **tutte** le vostre run della fase 2 sono `COMPLETATA`:
+La run lunga riprende **dalla stessa cartella** del rho migliore (12000 passi già fatti) e arriva a 150000 passi, in job da 24 ore concatenati. Prima controllate di avere almeno 10 GB liberi (`du -sh ~`).
 
 **[CLUSTER]**
 ```
 cd ~/progetto
-bash segment_those_things/training/cluster/consegna.sh fase2
+VALK=16 KEEP=25000 LUNGA=1 CATENA=5 PASSI=150000 bash segment_those_things/training/cluster/lancia.sh prova NOME RHO 1e-5 16
 ```
 
-Scaricate il file sul PC come al passo 6 e caricatelo nella cartella condivisa. Questa consegna è più grande (fino a qualche centinaio di MB), perché contiene anche i blocchi dell'encoder adattati.
-
-**A** mette tutte le consegne in `consegne/` e riesegue il notebook: produce tutte le curve e le tabelle, salvate in `figure_finetuning/`.
-
----
-
-## Passo 11 — Pulizia (dopo la conferma di A)
-
-Quando il coordinatore conferma di avere tutto, liberate lo spazio occupato dai dati:
-
-**[CLUSTER]**
-```
-rm -f ~/stt_data/sa_*.tar ~/stt_data/sa_*.tar.index.json
-```
+Con `NOME` = `l4mlp` o `entrambi` e `RHO` il valore scelto. `KEEP=25000` tiene una copia dei pesi ogni 25000 passi, per fare diagnostiche a punti precisi; `CATENA=5` mette in coda cinque job uno dopo l'altro (quelli che avanzano finiscono subito).
 
 ---
 
@@ -324,7 +265,7 @@ rm -f ~/stt_data/sa_*.tar ~/stt_data/sa_*.tar.index.json
 |---|---|
 | Il job resta a lungo in `PD` | È in coda in attesa di una GPU libera: è normale, aspettate. |
 | `stato.sh` dice `da rilanciare / in corso` e nessun job in coda | Rilanciate lo stesso comando di `lancia.sh`. |
-| `ERRORE: manca ...` | Il messaggio dice quale file manca: rifate il passo indicato (dati: passo 3; checkpoint: passo 8). |
+| `ERRORE: manca ...` | Il messaggio dice quale file manca: rifate il passo indicato (per esempio i dati: passo 3). |
 | `Disk quota exceeded` | Controllate con `lquota`; cancellate file inutili, ad esempio `~/sttcode.tar.gz` e vecchie consegne in `~/`. |
 | `passi_saltati_OOM` maggiore di 0 | Qualche passo troppo grande per la GPU è stato saltato. Pochi (meno di 10) non sono un problema; molti vanno segnalati al coordinatore. |
 | `bad interpreter` o `$'\r': command not found` | Il pacchetto non è stato creato con `crea_pacchetto.py`: chiedete al coordinatore di rifarlo (passo 0). |
@@ -344,5 +285,5 @@ tail -n 40 logs/train_NUMERO_JOB.out   # le ultime righe del log di un job
 ### Da non fare
 
 - Non modificate i file in `segment_those_things/` o `config_esperimento.sh`: le impostazioni devono essere identiche sui due account, altrimenti i risultati non sono confrontabili.
-- Non cancellate `~/progetto/runs` prima di aver consegnato.
+- Non cancellate `~/progetto/runs`: le run lunghe riprendono dai checkpoint che contiene.
 - Non lanciate run diverse da quelle assegnate nella tabella "Chi fa cosa".

@@ -1,20 +1,8 @@
-"""Tests of `training/plot_curves.py` and `training/status.py` on synthetic run directories."""
+"""Tests of `training/traccia.py` and `training/status.py` on synthetic run directories."""
 
-import csv
 import json
 
-import numpy as np
-import pytest
-
 from segment_those_things.training import status
-from segment_those_things.training.plot_curves import (
-    check_same_validation,
-    load_run,
-    make_figures,
-    smooth,
-    summarize,
-    summarize_phase1,
-)
 
 
 def fake_run(root, name, rho=0.1, n=0, offset=0, gain=0.0, steps=4000, every=1000, val_id="v"):
@@ -33,77 +21,6 @@ def fake_run(root, name, rho=0.1, n=0, offset=0, gain=0.0, steps=4000, every=100
             f.write(json.dumps(row) + "\n")
     (d / "best.pt").write_bytes(b"x")
     return str(d)
-
-
-def test_smooth_is_a_trailing_moving_average():
-    assert np.allclose(smooth([1, 2, 3, 4], window=2), [1, 1.5, 2.5, 3.5])
-    assert np.allclose(smooth([1, 2, 3], window=1), [1, 2, 3])
-
-
-def test_summary_delta_against_the_control(tmp_path):
-    runs = [load_run(fake_run(tmp_path, f"n{n}", n=n, gain=0.02 * n)) for n in (0, 2, 4)]
-    rows = {r["unfrozen_blocks"]: r for r in summarize(runs)}
-    assert rows[0]["delta_best"] == "" and rows[0]["delta_final"] == ""
-    assert rows[2]["delta_final"] == pytest.approx(0.04)
-    assert rows[4]["delta_best"] == pytest.approx(0.08)
-    assert rows[4]["best_step"] == 4000 and rows[4]["seconds_per_step"] == pytest.approx(0.5)
-
-
-def test_phase1_summary_puts_the_best_rho_first(tmp_path):
-    runs = [load_run(fake_run(tmp_path, f"r{r}", rho=r, gain=g)) for r, g in ((0.05, 0.0), (0.1, 0.05), (0.2, 0.02))]
-    rows = summarize_phase1(runs)
-    assert [r["rho"] for r in rows] == [0.1, 0.2, 0.05]
-    assert rows[0]["mean_tokens"] == pytest.approx(1100)
-    assert rows[0]["torch"] == ""  # runs launched before the version was logged
-
-
-def test_figures_and_csv_are_written(tmp_path):
-    p1 = [load_run(fake_run(tmp_path, f"p1_{r}", rho=r)) for r in (0.05, 0.1, 0.2)]
-    p2 = [load_run(fake_run(tmp_path, f"p2_{n}", n=n, offset=4000, gain=0.01 * n)) for n in (0, 2, 4)]
-    make_figures(p1, p2, str(tmp_path / "fig"), window=50)
-    names = sorted(p.name for p in (tmp_path / "fig").iterdir())
-    assert names == ["1_train_loss.png", "2_validation.png", "3_blocks.png",
-                     "4_delta_control.png", "summary_phase1.csv", "summary_phase2.csv"]
-    assert all((tmp_path / "fig" / n).stat().st_size > 0 for n in names)
-    rows = list(csv.DictReader(open(tmp_path / "fig" / "summary_phase2.csv")))
-    assert [r["unfrozen_blocks"] for r in rows] == ["0", "2", "4"]
-
-
-def fake_decoder_run(tmp_path, name, gain):
-    path = fake_run(tmp_path, name, n=0, offset=4000, gain=gain)
-    cfg = json.load(open(path + "/config.json"))
-    cfg["unfreeze_decoder"] = True
-    json.dump(cfg, open(path + "/config.json", "w"))
-    return path
-
-
-def test_decoder_variant_is_not_mistaken_for_the_control(tmp_path):
-    control = load_run(fake_run(tmp_path, "c", n=0, offset=4000, gain=0.0))
-    dec = load_run(fake_decoder_run(tmp_path, "d", gain=0.05))
-    assert control.is_control and not dec.is_control and dec.n_blocks == 0 and dec.decoder
-    rows = {(r["unfrozen_blocks"], r["decoder"]): r for r in summarize([dec, control])}
-    assert rows[(0, False)]["delta_best"] == "" and rows[(0, True)]["delta_final"] == pytest.approx(0.05)
-    make_figures([], [control, dec], str(tmp_path / "dec"))
-    names = sorted(p.name for p in (tmp_path / "dec").iterdir())
-    assert "4_delta_control.png" in names and "3_blocks.png" in names
-
-
-def test_phase1_only_and_no_control(tmp_path):
-    p1 = [load_run(fake_run(tmp_path, "p1", rho=0.1))]
-    make_figures(p1, [], str(tmp_path / "a"))
-    assert sorted(p.name for p in (tmp_path / "a").iterdir()) == [
-        "1_train_loss.png", "2_validation.png", "summary_phase1.csv"]
-    p2 = [load_run(fake_run(tmp_path, "p2", n=2))]
-    make_figures([], p2, str(tmp_path / "b"))
-    names = sorted(p.name for p in (tmp_path / "b").iterdir())
-    assert "4_delta_control.png" not in names and "3_blocks.png" in names
-
-
-def test_warns_when_the_validation_sets_differ(tmp_path):
-    a = load_run(fake_run(tmp_path, "a", rho=0.1, val_id="x"))
-    b = load_run(fake_run(tmp_path, "b", rho=0.2, val_id="y"))
-    assert "WARNING" in check_same_validation([a, b])
-    assert check_same_validation([a]) is None
 
 
 def test_status_reports_finished_and_unfinished_runs(tmp_path):

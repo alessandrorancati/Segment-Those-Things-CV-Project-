@@ -1,8 +1,8 @@
-# Istruzioni per il secondo account: ambiente identico e lancio della fase 1
+# Istruzioni per il secondo account: ambiente identico e dati
 
-Questo documento è l'unica cosa che ti serve per partire. Per il quadro generale e per le fasi successive c'è la guida completa (`Guida_cluster_finetuning.pdf`).
+Questo documento è l'unica cosa che ti serve per partire. Per il quadro generale c'è la guida completa (`Guida_cluster_finetuning.pdf`); le run da lanciare dopo questa preparazione sono nelle istruzioni dedicate (`Istruzioni_rho_L0.pdf`).
 
-**Obiettivo:** avere sul tuo account del cluster lo stesso ambiente Python del coordinatore (stesse versioni di PyTorch, numpy e pillow) e gli stessi dati, e lanciare la tua run della fase 1 con **rho = 0.05**.
+**Obiettivo:** avere sul tuo account del cluster lo stesso ambiente Python del coordinatore (stesse versioni di PyTorch, numpy e pillow) e gli stessi dati.
 
 Nei comandi sostituisci:
 
@@ -113,56 +113,13 @@ Se `mismatches` non è 0, o compare un errore, **fermati** e manda al coordinato
 
 Importante: gli **stessi due shard** (`sa_000000.tar` e `sa_000001.tar`) devono essere presenti su entrambi gli account. Lo script scarica proprio quelli: non cambiarli, altrimenti i confronti tra le run non sono validi.
 
-## Passo 5 — Lanciare la fase 1 (rho = 0.05)
+## Fatto
 
-La prova breve non devi rifarla: l'ha già fatta il coordinatore.
-
-**[CLUSTER]**
-
-```
-cd ~/progetto
-bash segment_those_things/training/cluster/lancia.sh fase1 0.05
-```
-
-Deve rispondere `Submitted batch job ...` e `messa in coda`. Puoi chiudere la connessione: il job continua da solo (dura circa 10 ore dopo l'attesa in coda).
-
-## Passo 6 — Controllare lo stato
-
-**[CLUSTER]**
-
-```
-cd ~/progetto
-bash segment_those_things/training/cluster/stato.sh
-```
-
-Mostra i job (`PD` = in attesa di una GPU, `R` = in esecuzione) e, per la run, i passi fatti su 12000, lo stato (`COMPLETATA` oppure `da rilanciare / in corso`) e la migliore mIoU finora.
-
-- **Dopo 2–3 ore** la miglior mIoU deve essere **nettamente più alta di 0,03** (all'inizio vale circa 0,0003 e dopo pochi passi circa 0,03). Se è ancora intorno a 0,03, manda l'output di `stato.sh` al coordinatore.
-- **Se la run non è finita ma non c'è nessun job in coda** (limite di 24 ore del cluster o interruzione), **rilancia lo stesso comando del passo 5**: riprende dall'ultimo salvataggio.
-
-## Passo 7 — Consegna (quando la run è `COMPLETATA`)
-
-**[CLUSTER]**
-
-```
-cd ~/progetto
-bash segment_those_things/training/cluster/consegna.sh fase1
-```
-
-Crea `~/consegna_fase1_MATRICOLA.tar.gz` (pochi MB). Scaricalo sul tuo PC:
-
-**[PC]**
-
-```
-scp MATRICOLA@INDIRIZZO_DEL_CLUSTER:~/consegna_fase1_MATRICOLA.tar.gz .
-```
-
-e mandalo al coordinatore (cartella condivisa). Poi aspetta le sue istruzioni per la fase 2: riceverai un file `fase1_best.pt` da copiare sul cluster e lancerai le run con 4 e 8 blocchi (passi 8 e 9 della guida).
+Quando il passo 4 si conclude con `>> DATI PRONTI.` hai finito la preparazione: segui le istruzioni per le run di rho (`Istruzioni_rho_L0.pdf`).
 
 ---
 
 ## Da non fare
 
 - Non modificare i file in `~/progetto/segment_those_things/` né `config_esperimento.sh`: le impostazioni devono essere identiche sui due account.
-- Non cancellare `~/progetto/runs` prima di aver consegnato.
-- Non lanciare run con valori di rho diversi da 0.05.
+- Non cancellare `~/progetto/runs`: le run lunghe riprendono dai checkpoint che contiene.
