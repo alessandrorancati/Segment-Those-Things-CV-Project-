@@ -1,6 +1,6 @@
 """
 Checks that the Python environment has the versions of the reference environment (account A of the
-cluster, see `requirements.txt`). Used by `prepara_ambiente.sh`:
+cluster, see `requirements.txt`):
 
     python -m segment_those_things.training.code.env_check
 

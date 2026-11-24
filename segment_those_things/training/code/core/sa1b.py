@@ -150,14 +150,14 @@ def index_tar(path: str) -> List[Dict]:
 
     The offsets are positions in the FILE, so the tar must not be compressed: the SA-1B shards
     are served gzip-compressed although named .tar, and must be decompressed once
-    (`scarica_dati.sh` does it). A compressed file is refused, also when a stale index exists.
+    (`gzip -dc file > file.tmp && mv file.tmp file`). A compressed file is refused, also when a stale index exists.
     """
     with open(path, "rb") as f:
         magic = f.read(6)
     if magic[:2] == b"\x1f\x8b" or magic[:3] == b"BZh" or magic == b"\xfd7zXZ\x00":
         raise ValueError(
             f"{path} is compressed: the reader needs an uncompressed tar. Decompress it once "
-            "(scarica_dati.sh does it, or: gzip -dc file > file.tmp && mv file.tmp file)."
+            "(gzip -dc file > file.tmp && mv file.tmp file)."
         )
     cache = path + ".index.json"
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(path):

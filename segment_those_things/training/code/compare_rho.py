@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
-# `lancia.sh prova entrambi ...` is v1 (everything unfrozen, the original decoder), `prova l4mlp ...` is v2.
+# Runs named `prova_entrambi_...` are v1 (everything unfrozen, the original decoder), `prova_l4mlp_...` are v2.
 VARIANTS = {"entrambi": "v1", "l4mlp": "v2"}
 RUN_NAME = re.compile(r"^prova_(entrambi|l4mlp)_rho([0-9.]+)_k16$")
 BANDS = (("miou_k1", "K = 1"), ("miou_k2_4", "K = 2-4"), ("miou_k5_16", "K = 5-16"))
