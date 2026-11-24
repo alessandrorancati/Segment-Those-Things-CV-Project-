@@ -1,6 +1,6 @@
 """
 Helpers to run the original STT as a baseline with the same protocol used for our model. The vendored package
-`external/STT` is not modified. What the official code does NOT do, and is done here:
+The official `segment_this_thing` code is used unmodified. What the official code does NOT do, and is done here:
 
 1. `upsample_for_stt`: small images are enlarged before the crop, so that the 1280 x 1280 crop never needs padding
    on more than two sides (the protocol of the paper, section 4.2); the paper does not provide that code.
@@ -29,7 +29,7 @@ OUTSIDE_LOGIT = -20.0  # logit given to the pixels STT cannot see (outside the c
 
 
 def _stt():
-    """The `segment_this_thing` package: installed, or else the vendored copy in external/STT."""
+    """The `segment_this_thing` package: installed, or else a local copy in external/STT if one exists (not part of the repository)."""
     try:
         import segment_this_thing
     except ImportError:

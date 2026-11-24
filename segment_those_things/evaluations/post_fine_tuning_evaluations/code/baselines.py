@@ -51,7 +51,7 @@ def _download(url: str, filename: str = "") -> Path:
 
 
 def _import(module: str, local_folder: str):
-    """The installed package, or else the local copy in external/<local_folder> (a convenience for the author)."""
+    """The installed package, or else a local copy in external/<local_folder> if one exists (not part of the repository)."""
     try:
         return __import__(module)
     except ImportError:

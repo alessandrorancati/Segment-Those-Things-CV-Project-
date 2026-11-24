@@ -1,6 +1,6 @@
 """
 Loading of STT weights and selective freezing. The STT checkpoint is a state dict of a real
-(small, random) `SegmentThisThing` built from `external/STT`, so the key names are the real ones.
+(small, random) `SegmentThisThing` built from the official `segment_this_thing` package, so the key names are the real ones.
 """
 
 import sys
@@ -10,7 +10,7 @@ import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "external" / "STT"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "external" / "STT"))  # optional local copy; otherwise the installed package
 
 from helpers import build_small_model  # noqa: E402
 from segment_this_thing.model import SegmentThisThing  # noqa: E402
