@@ -137,7 +137,7 @@ I numeri attesi per `multi`: LVIS 4809 immagini e 50672 maschere, NDISPark 142 e
 
 ## A5. I nostri modelli
 
-Ogni nostro modello è una cartella con **due file**: `config.json` (dice come costruire il modello e quale rho usa) e il checkpoint (i pesi). Per v2 li avete già sul PC in `v2_weights/prova_l4mlp_rho0.2_k16/` (`config.json` e `step_100000.pt`). Per v1 servono i file corrispondenti dell'account dove è stato allenato.
+Ogni nostro modello è una cartella con **due file**: `config.json` (dice come costruire il modello e quale rho usa) e il checkpoint (i pesi). Per v2 li avete già sul PC in `weights/v2/` (`config.json` e `step_100000.pt`). Anche per v1 li avete in `weights/v1/` (`config.json` e `step_150000.pt`).
 
 **[PC]** (una riga per volta; `v2` o `v1`)
 ```
@@ -146,12 +146,12 @@ ssh MATRICOLA@INDIRIZZO_DEL_CLUSTER "mkdir -p ~/modelli/v2"
 
 **[PC]**
 ```
-scp "C:\Users\aless\Progetto CV\v2_weights\prova_l4mlp_rho0.2_k16\config.json" MATRICOLA@INDIRIZZO_DEL_CLUSTER:~/modelli/v2/config.json
+scp "C:\Users\aless\Progetto CV\weights\v2\config.json" MATRICOLA@INDIRIZZO_DEL_CLUSTER:~/modelli/v2/config.json
 ```
 
 **[PC]**
 ```
-scp "C:\Users\aless\Progetto CV\v2_weights\prova_l4mlp_rho0.2_k16\step_100000.pt" MATRICOLA@INDIRIZZO_DEL_CLUSTER:~/modelli/v2/step_100000.pt
+scp "C:\Users\aless\Progetto CV\weights\v2\step_100000.pt" MATRICOLA@INDIRIZZO_DEL_CLUSTER:~/modelli/v2/step_100000.pt
 ```
 
 Il nome del checkpoint può essere qualsiasi (`best.pt`, `step_100000.pt`...): lo si indica nel comando di lancio. **Decidete adesso quale usate, prima di vedere i risultati, e scrivetelo nel notebook.** Il caricamento controlla che nessun peso sia di troppo: se il codice non coincide con quello del training, il job si ferma subito con `Checkpoint with unknown parameters`.

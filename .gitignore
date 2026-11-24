@@ -27,3 +27,6 @@ segment_those_things/evaluations/post_fine_tuning_evaluations/code/results/
 segment_those_things/evaluations/pre_fine_tuning_evaluations/sa1b_token_counts.csv
 valutazione.tar.gz
 rho_data_backup/
+
+# Model weights (checkpoints are large): the config.json files are tracked
+weights/**/*.pt
