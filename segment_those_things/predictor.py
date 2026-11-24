@@ -14,7 +14,7 @@
 # As in the original, the predictor stops at the model outputs: selecting a candidate,
 # reconstruction, sigmoid and threshold are up to the caller (see `demo.py`).
 
-from typing import NamedTuple, Sequence, Union
+from typing import NamedTuple, Sequence, Tuple, Union
 
 import torch
 
@@ -48,17 +48,15 @@ class SegmentThoseThingsPredictor:
         self.foveator = foveator
 
     @torch.no_grad()
-    def get_prediction(
+    def prepare_inputs(
         self,
         image: torch.Tensor,
         prompts: Union[torch.Tensor, Sequence[Sequence[float]]],
-    ) -> Prediction:
+    ) -> Tuple[tuple, FoveationOutput]:
         """
-        Parameters:
-        - image (3, H, W): uint8 in [0, 255] or floating point in [0, 1] (the Foveator's contract).
-        - prompts (K, 2): K >= 1 points (x, y) in the original image, pixel-index coordinates.
-
-        The model and the image must be on the same device. The candidates are all returned.
+        Everything that happens before the model: tokenization of the image, normalization, geometry of the leaves
+        and normalized prompts, with a batch of one. Returns the five positional arguments of the model and the
+        Foveator output. `get_prediction` is this plus the model call.
         """
         foveation = self.foveator(image, prompts)
         metadata = foveation.metadata
@@ -94,11 +92,28 @@ class SegmentThoseThingsPredictor:
         )
         normalized_prompts = ((prompts + offset) / size).to(torch.float32)
 
-        mask_logits, iou_scores = self.model(
+        inputs = (
             tokens.unsqueeze(0),
             geometry.unsqueeze(0),
             normalized_prompts.unsqueeze(0),
             foveation.valid_mask.unsqueeze(0),
             torch.ones(1, len(prompts), dtype=torch.bool, device=device),
         )
+        return inputs, foveation
+
+    @torch.no_grad()
+    def get_prediction(
+        self,
+        image: torch.Tensor,
+        prompts: Union[torch.Tensor, Sequence[Sequence[float]]],
+    ) -> Prediction:
+        """
+        Parameters:
+        - image (3, H, W): uint8 in [0, 255] or floating point in [0, 1] (the Foveator's contract).
+        - prompts (K, 2): K >= 1 points (x, y) in the original image, pixel-index coordinates.
+
+        The model and the image must be on the same device. The candidates are all returned.
+        """
+        inputs, foveation = self.prepare_inputs(image, prompts)
+        mask_logits, iou_scores = self.model(*inputs)
         return Prediction(mask_logits.squeeze(0), iou_scores.squeeze(0), foveation)

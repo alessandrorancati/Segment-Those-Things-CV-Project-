@@ -216,7 +216,7 @@ Mostra:
 Per confrontare le curve dei tre rho:
 
 ```
-~/envs/exp2/bin/python segment_those_things/training/compare_runs.py --rho --up-to 12000
+~/envs/exp2/bin/python segment_those_things/training/code/compare_runs.py --rho --up-to 12000
 ```
 
 ### Se la run non è finita ma non c'è nessun job in coda
@@ -236,7 +236,7 @@ Quando le tre run sono `COMPLETATA` (se una si ferma per il limite di tempo, ril
 cd ~/progetto
 mkdir -p ~/diag_rho
 srun --partition=stud --qos=stud --gres=gpu:4g.40gb:1 --cpus-per-task=4 --time=01:30:00 --export=ALL \
-  bash -c 'for r in 0.05 0.1 0.2; do echo "=== rho $r ==="; $HOME/envs/exp2/bin/python -m segment_those_things.training.diagnostics runs/prova_NOME_rho${r}_k16 --checkpoint last.pt --images 500 | tee $HOME/diag_rho/NOME_rho${r}.txt; done'
+  bash -c 'for r in 0.05 0.1 0.2; do echo "=== rho $r ==="; $HOME/envs/exp2/bin/python -m segment_those_things.training.code.diagnostics runs/prova_NOME_rho${r}_k16 --checkpoint last.pt --images 500 | tee $HOME/diag_rho/NOME_rho${r}.txt; done'
 bash segment_those_things/training/cluster/pack_rho.sh
 tar czf ~/dati_rho.tar.gz -C ~ rho_metrics_$(whoami).tar.gz diag_rho
 ```

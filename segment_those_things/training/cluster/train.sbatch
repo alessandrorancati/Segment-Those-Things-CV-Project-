@@ -33,7 +33,7 @@ if [ -n "${RESUME_FROM:-}" ]; then ARGS+=(--resume-from "$RESUME_FROM"); fi
 
 # EXTRA is split on purpose (it holds several flags).
 # shellcheck disable=SC2086
-python -m segment_those_things.training.train "${ARGS[@]}" ${EXTRA:-}
+python -m segment_those_things.training.code.core.train "${ARGS[@]}" ${EXTRA:-}
 status=$?
 echo "exit code $status (0 = finished, 3 = paused by the time limit: submit again to resume)"
 exit $status

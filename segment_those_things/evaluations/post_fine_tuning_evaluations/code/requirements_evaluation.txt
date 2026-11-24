@@ -1,0 +1,17 @@
+# Baselines of the post-fine-tuning evaluation. None of their code or weights is stored in this repository:
+# the code is installed from the official repositories, pinned to a commit (as a zip archive, so git is not needed),
+# and the weights are downloaded the first time they are needed (see baselines.py and stt_baseline.py; torch caches
+# them in its hub folder).
+#
+#     pip install -r segment_those_things/evaluations/post_fine_tuning_evaluations/code/requirements_evaluation.txt
+#
+# Each package is distributed under its own license (STT: CC BY-NC 4.0; the others: see their repositories).
+
+segment-this-thing @ https://github.com/facebookresearch/segment_this_thing/archive/fc477be61952496822537e9ec44aa9831c6be195.zip
+segment-anything @ https://github.com/facebookresearch/segment-anything/archive/dca509fe793f601edb92606367a655c15ac00fdf.zip
+mobile-sam @ https://github.com/ChaoningZhang/MobileSAM/archive/f706ad9c4eb7f219c00d9050e46328518ffb65d2.zip
+efficient-sam @ https://github.com/yformer/EfficientSAM/archive/d525f622e6f640acf5a0fc37c7ca1f243da5bde0.zip
+
+timm    # imported by MobileSAM's TinyViT, not declared in its setup.py
+scipy   # distance transform of the evaluation protocol
+gdown   # only to download EgoHOS from Google Drive

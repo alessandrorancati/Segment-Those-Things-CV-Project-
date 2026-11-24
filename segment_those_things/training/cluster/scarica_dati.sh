@@ -49,13 +49,13 @@ done
 cd "$PROJECT_DIR"
 for shard in "${SHARDS[@]}"; do
     echo ">> Indicizzo $shard"
-    "$ENV_BIN/python" -c "import sys; from segment_those_things.training.sa1b import index_tar; print(len(index_tar(sys.argv[1])), 'immagini')" "$DATA_DIR/$shard"
+    "$ENV_BIN/python" -c "import sys; from segment_those_things.training.code.core.sa1b import index_tar; print(len(index_tar(sys.argv[1])), 'immagini')" "$DATA_DIR/$shard"
 done
 echo ">> Verifico la lettura delle immagini (deve dire: immagini lette correttamente)"
 "$ENV_BIN/python" - "$DATA_DIR/${SHARDS[0]}" <<'EOF'
 import io, sys
 from PIL import Image
-from segment_those_things.training.sa1b import index_tar
+from segment_those_things.training.code.core.sa1b import index_tar
 path = sys.argv[1]
 records = index_tar(path)
 with open(path, "rb") as f:
@@ -65,6 +65,6 @@ with open(path, "rb") as f:
 print("50 immagini lette correttamente")
 EOF
 echo ">> Verifico la lettura delle maschere (deve dire mismatches 0)"
-"$ENV_BIN/python" -m segment_those_things.training.check_sa1b "$DATA_DIR/${SHARDS[0]}" --images 50
+"$ENV_BIN/python" -m segment_those_things.training.code.check_sa1b "$DATA_DIR/${SHARDS[0]}" --images 50
 echo ">> Spazio usato: $(du -sh "$DATA_DIR" | cut -f1)"
 echo ">> DATI PRONTI."

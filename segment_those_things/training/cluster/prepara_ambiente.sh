@@ -27,7 +27,7 @@ fi
 
 cd "$PROJECT_DIR"
 echo ">> Ambiente: $ENV_DIR ($("$ENV_BIN/python" --version))"
-"$ENV_BIN/python" -m segment_those_things.training.env_check || \
+"$ENV_BIN/python" -m segment_those_things.training.code.env_check || \
     echo "            (l'ambiente funziona lo stesso, ma i risultati potrebbero non essere identici a quelli dell'altro account)"
 echo ">> Eseguo i test (1-2 minuti)"
 "$ENV_BIN/python" -m pytest segment_those_things -q -x

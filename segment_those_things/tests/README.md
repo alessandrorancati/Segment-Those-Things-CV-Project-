@@ -12,7 +12,7 @@ python -m pytest segment_those_things -v                              # everythi
 python -m pytest segment_those_things/tests/test_adaptive_multi_foveation.py -k notebook_regression   # one group
 python -m pytest segment_those_things/tests/test_model.py             # model only
 python -m pytest segment_those_things/tests/test_predictor.py         # predictor only
-python -m pytest segment_those_things/training/tests                  # training-side batching only
+python -m pytest segment_those_things/training/code/tests                  # training-side batching only
 ```
 
 Current result on CPU: 237 passed, 15 skipped (Foveator 179 passed and 15 skipped, model 41,

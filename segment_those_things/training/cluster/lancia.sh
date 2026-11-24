@@ -72,7 +72,7 @@ if [ -z "${DOPO:-}" ] && [ -n "$(squeue --me -h -n "$NAME" -o %i)" ]; then
     echo "La run $NAME è già in coda o in esecuzione: non la rilancio."; exit 0
 fi
 if [ -d "$OUT" ]; then
-    state=$("$ENV_BIN/python" -c "import sys; from segment_those_things.training.status import run_state; print(run_state(sys.argv[1], int(sys.argv[2]))['stato'])" "$OUT" "$STEPS")
+    state=$("$ENV_BIN/python" -c "import sys; from segment_those_things.training.code.status import run_state; print(run_state(sys.argv[1], int(sys.argv[2]))['stato'])" "$OUT" "$STEPS")
     if [ "$state" = "COMPLETATA" ]; then echo "La run $NAME è già COMPLETATA."; exit 0; fi
 fi
 

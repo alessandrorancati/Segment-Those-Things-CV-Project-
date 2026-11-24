@@ -8,8 +8,8 @@ import pytest
 import torch
 
 from segment_those_things.tests.helpers import build_small_model
-from segment_those_things.training.stt_weights import NEW_MODULES, load_stt_weights
-from segment_those_things.training.tests.test_stt_weights import small_stt
+from segment_those_things.training.code.core.stt_weights import NEW_MODULES, load_stt_weights
+from segment_those_things.training.code.tests.test_stt_weights import small_stt
 
 L4MLP = dict(decoder_shared_mlp_position=True, decoder_prompt_as_token=True, decoder_per_prompt_decoding=True)
 
