@@ -19,14 +19,14 @@ __pycache__/
 runs/
 consegne/
 figure_finetuning/
-sttcode.tar.gz
-rho_data/
+rho_data/*
+!rho_data/*.tar.gz
+!rho_data/diag_rho/
 
 # Evaluation results and token counts: large (up to ~100 MB per file), kept on disk only
 segment_those_things/evaluations/post_fine_tuning_evaluations/code/results/
 segment_those_things/evaluations/pre_fine_tuning_evaluations/sa1b_token_counts.csv
-valutazione.tar.gz
-rho_data_backup/
 
 # Model weights (checkpoints are large): the config.json files are tracked
 weights/**/*.pt
+rho_data_long/
