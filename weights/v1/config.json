@@ -1,10 +1,4 @@
 {
-  "out": "runs/prova_entrambi_rho0.2_k16",
-  "tars": [
-    "/home/3189236/stt_data/sa_000000.tar",
-    "/home/3189236/stt_data/sa_000001.tar"
-  ],
-  "stt_weights": "/home/3189236/stt_data/stt-b.pth",
   "resume_from": null,
   "model": "b",
   "rho": 0.2,

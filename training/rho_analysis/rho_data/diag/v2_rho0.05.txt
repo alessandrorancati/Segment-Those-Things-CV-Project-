@@ -1,0 +1,36 @@
+Run runs/v2_rho0.05, checkpoint last.pt, step 12000
+Images evaluated: 500
+
+1) mIoU as a function of the logit threshold (0 = probability 0.5)
+   threshold -3   mIoU 0.298
+   threshold -2   mIoU 0.368
+   threshold -1   mIoU 0.422
+   threshold +0   mIoU 0.423
+   threshold +1   mIoU 0.361
+
+2) Candidate chosen by the model and best of the 3 (threshold 0)
+   chosen by the model   mIoU 0.423
+   best of the 3         mIoU 0.527
+
+3) By number of prompts K (threshold 0)
+   K          images     mIoU      best     Dice
+   1             156    0.499     0.604    0.275
+   2-4           161    0.414     0.519    0.353
+   5-8            91    0.380     0.483    0.383
+   9-12           53    0.353     0.458    0.406
+   13-16          39    0.346     0.449    0.423
+
+4) Does the model tell the prompts apart? (344 images with 2-16 prompts, threshold 0)
+   IoU of the mask of a prompt with ITS OWN target:                0.388
+   IoU with the best of the targets of the OTHER prompts:          0.036
+   similarity between the PREDICTED masks of different prompts:    0.021
+   similarity between the TRUE masks of different prompts (reference): 0.003
+   (if the model ignored which prompt it is solving: the predicted similarity would be
+    much higher than the true one, and the two IoU above almost equal)
+
+   By band of K:      K        images        own     others    pred.sim.    true sim.
+                      2            86      0.431      0.006        0.016        0.000
+                      3-4          75      0.396      0.025        0.035        0.003
+                      5-16        183      0.365      0.055        0.018        0.004
+
+Dice (mask loss, best candidate) on all the images: 0.345

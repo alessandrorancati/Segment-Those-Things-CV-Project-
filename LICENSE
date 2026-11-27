@@ -16,6 +16,10 @@ STT is licensed under CC BY-NC 4.0. The adaptation was modified by the authors o
 this project; the changes are described at the top of that file. Meta does not
 endorse this project. The code of STT itself is not distributed in this repository.
 
+The weights of the two variants (see weights/README.md) were obtained by
+fine-tuning the weights of STT-B, released by Meta under CC BY-NC 4.0, on a part
+of the SA-1B dataset. They are distributed under CC BY-NC 4.0.
+
 =======================================================================
 
 

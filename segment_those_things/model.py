@@ -23,7 +23,6 @@
 # Mask convention: in every public signature of this file True means VALID. The inversion
 # happens only where torch.nn.MultiheadAttention wants `key_padding_mask` (True = ignore).
 
-import math
 from typing import List, Optional, Tuple, Type
 
 import torch

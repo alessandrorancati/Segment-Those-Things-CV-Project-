@@ -10,13 +10,19 @@
 # Changes with respect to the original: K >= 1 prompts
 # (one click adds a prompt, right click clears them) or `--prompts`, one row per prompt, and
 # the multi-foveal Foveator. As in the original, selection of the candidate, reconstruction,
-# sigmoid, threshold and drawing are done here and not in the predictor.
+# sigmoid, threshold and drawing are done here and not in the predictor. `--weights` also takes a
+# fine-tuning checkpoint (either model variant), completed with the STT weights.
 """
 Usage of a trained model on one image:
 
-    python segment_those_things/demo.py --input img.png --weights ckpt.pth            # click on the image
-    python segment_those_things/demo.py --input img.png --weights ckpt.pth \\
-        --prompts 583,930 195,733 --save out.png                                     # no window
+    python segment_those_things/demo.py --input img.png --weights weights/v1/v1_step_150000.pt   # click on the image
+    python segment_those_things/demo.py --input img.png --weights weights/v2/v2_step_150000.pt \
+        --prompts 583,930 195,733 --save out.png                                              # no window
+
+--weights is either a fine-tuning checkpoint (last.pt, best.pt, step_*.pt) or a full state dict.
+A checkpoint says which model it is (size, rho, variant v1 or v2) and holds only the weights that
+were trained: the others come from the STT checkpoint of the same size (--stt-weights; for STT-B it
+is downloaded if not given). A full state dict is loaded into the v1 model of --model-size.
 
 Without --weights the parameters are randomly initialized: the masks then mean nothing.
 """
@@ -24,6 +30,7 @@ Without --weights the parameters are randomly initialized: the masks then mean n
 import argparse
 import sys
 from pathlib import Path
+from typing import Optional, Tuple
 
 import numpy as np  # imported before torch on purpose (OpenMP clash on some Anaconda setups)
 import torch
@@ -46,6 +53,15 @@ BUILDERS = {
     "l": build_segment_those_things_l,
     "h": build_segment_those_things_h,
 }
+STT_B_URL = "https://huggingface.co/facebook/segment_this_thing/resolve/main/stt-b-qbkbmb5qsb4q2.pth"
+# Positional tables of STT's fixed 172-token pattern: no counterpart here.
+STT_ONLY_KEYS = ("image_encoder.pos_enc", "mask_decoder.pos_enc")
+# Name of each variant flag in the config of a training run -> argument of the builders.
+VARIANT_FLAGS = {
+    "shared_mlp_position": "decoder_shared_mlp_position",
+    "prompt_as_token": "decoder_prompt_as_token",
+    "per_prompt_decoding": "decoder_per_prompt_decoding",
+}
 GREEN = np.array([0x32, 0xA8, 0x52], dtype=np.float32)
 
 
@@ -60,6 +76,44 @@ def to_rgb_uint8(image: np.ndarray) -> np.ndarray:
     if image.shape[2] <= 2:  # gray (+ alpha): drop alpha and repeat the gray channel
         return np.repeat(image[..., :1], 3, axis=2)
     return image[..., :3]  # RGB (+ alpha)
+
+
+def load_model(
+    weights: Optional[str] = None,
+    model_size: Optional[str] = None,
+    rho: Optional[float] = None,
+    stt_weights: Optional[str] = None,
+) -> Tuple[torch.nn.Module, float]:
+    """
+    (model, rho) for `weights`: a fine-tuning checkpoint, a full state dict or None (random
+    initialization). `model_size` and `rho` default to those of the checkpoint, else "l" and 0.1.
+    """
+    state = None if weights is None else torch.load(weights, map_location="cpu", weights_only=True)
+    if state is None or "trainable" not in state:
+        model = BUILDERS[model_size or "l"]()
+        if state is not None:
+            model.load_state_dict(state)
+        return model, 0.1 if rho is None else rho
+
+    config = state["config"]
+    size = config["model"]
+    if model_size not in (None, size):
+        raise ValueError(f"The checkpoint is of a model of size {size!r}, not {model_size!r}")
+    # Runs older than a flag do not have it in their config: it was off.
+    model = BUILDERS[size](**{arg: config.get(name, False) for name, arg in VARIANT_FLAGS.items()})
+
+    if stt_weights is not None:
+        stt = torch.load(stt_weights, map_location="cpu", weights_only=True)
+    elif size == "b":
+        stt = torch.hub.load_state_dict_from_url(STT_B_URL, map_location="cpu", weights_only=True)
+    else:
+        raise ValueError(f"--stt-weights is needed for a checkpoint of size {size!r}")
+
+    # The STT weights first, then the trained ones over them: together they must give every parameter.
+    full = {k: v for k, v in stt.items() if k not in STT_ONLY_KEYS}
+    full.update(state["trainable"])
+    model.load_state_dict(full)
+    return model, config["rho"] if rho is None else rho
 
 
 def draw(fig, image, prompts, prediction, foveator, show_all):
@@ -120,9 +174,12 @@ def draw(fig, image, prompts, prediction, foveator, show_all):
 def main() -> None:
     arg_parser = argparse.ArgumentParser("Multi-foveal Segment Those Things demo")
     arg_parser.add_argument("--input", required=True)
-    arg_parser.add_argument("--weights", help="state dict of a trained model; random init if omitted")
-    arg_parser.add_argument("--model-size", choices=["b", "h", "l"], default="l")
-    arg_parser.add_argument("--rho", type=float, default=0.1, help="foveal radius / longest side")
+    arg_parser.add_argument("--weights", help="fine-tuning checkpoint or full state dict; random init if omitted")
+    arg_parser.add_argument("--stt-weights", help="STT .pth completing a fine-tuning checkpoint")
+    arg_parser.add_argument("--model-size", choices=["b", "h", "l"],
+                            help="default: that of the checkpoint, else l")
+    arg_parser.add_argument("--rho", type=float,
+                            help="foveal radius / longest side; default: that of the checkpoint, else 0.1")
     arg_parser.add_argument("--prompts", nargs="+", help="prompts as x,y; omit to click on the image")
     arg_parser.add_argument("--show-all", action="store_true")
     arg_parser.add_argument("--save", help="save the figure here (requires --prompts)")
@@ -141,12 +198,10 @@ def main() -> None:
         else torch.device("cpu")
     )
 
-    foveator = Foveator(rho=args.rho).to(device)
-    model = BUILDERS[args.model_size]()
-    if args.weights:
-        model.load_state_dict(torch.load(args.weights, weights_only=True))
-    else:
+    if not args.weights:
         print("No --weights: random initialization, the masks are meaningless.")
+    model, rho = load_model(args.weights, args.model_size, args.rho, args.stt_weights)
+    foveator = Foveator(rho=rho).to(device)
     model = model.to(device).eval()
     predictor = SegmentThoseThingsPredictor(model, foveator)
 

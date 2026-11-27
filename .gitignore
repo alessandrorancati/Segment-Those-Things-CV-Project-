@@ -1,32 +1,23 @@
-# Local examples, benchmarks and visualizations
-segment_those_things/examples/
-
-# Local documentation of the Foveator
-segment_those_things/README.md
-
-# External reference material
-sources/
-external/
-
-# Italian version of the notebook: only the English one is kept
-experiments/experiments_ita.ipynb
-
 # Generated files
 __pycache__/
-.pytest_cache/
+.ipynb_checkpoints/
 
-# Fine-tuning: results gathered from the cluster, figures, package of the code
+# Fine-tuning: output of the training runs, and what rho_results extracts from the packed metrics
 runs/
-consegne/
-figure_finetuning/
-rho_data/*
-!rho_data/*.tar.gz
-!rho_data/diag_rho/
+training/rho_analysis/rho_data/*
+!training/rho_analysis/rho_data/*.tar.gz
+!training/rho_analysis/rho_data/diag/
+!training/rho_analysis/rho_data/v1_loss_curves.csv
+!training/rho_analysis/rho_data/v2_loss_curves.csv
 
-# Evaluation results and token counts: large (up to ~100 MB per file), kept on disk only
-segment_those_things/evaluations/post_fine_tuning_evaluations/code/results/
-segment_those_things/evaluations/pre_fine_tuning_evaluations/sa1b_token_counts.csv
+# Evaluation results: large (up to ~100 MB per file), kept on disk only.
+# The results the notebook reads are tracked compressed, in results/results.tar.gz (see results/README.md)
+evaluations/post_fine_tuning_evaluations/results/*
+!evaluations/post_fine_tuning_evaluations/results/README.md
+!evaluations/post_fine_tuning_evaluations/results/results.tar.gz
 
 # Model weights (checkpoints are large): the config.json files are tracked
 weights/**/*.pt
-rho_data_long/
+
+# Packages of code and weights built at the root for the cluster jobs
+/*.tar.gz

@@ -1,10 +1,4 @@
 {
- "out": "runs/prova_l4mlp_rho0.2_k16",
- "tars": [
-  "C:/Users/aless/sa1b_data/sa_000000.tar",
-  "C:/Users/aless/sa1b_data/sa_000001.tar"
- ],
- "stt_weights": "C:/Users/aless/Progetto CV/v2_weights/stt-b.pth",
  "resume_from": null,
  "model": "b",
  "rho": 0.2,
