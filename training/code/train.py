@@ -86,48 +86,47 @@ MODELS = {
 
 
 def parse_args(argv=None) -> argparse.Namespace:
+    # RawTextHelpFormatter keeps the indented commands of the module docstring readable in --help.
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("--out", required=True)
-    p.add_argument("--tars", nargs="+", required=True)
-    p.add_argument("--stt-weights", required=True)
-    p.add_argument("--resume-from", default=None, help="phase-1 checkpoint (best.pt / last.pt)")
-    p.add_argument("--model", choices=MODELS, default="b")
-    p.add_argument("--rho", type=float, required=True)
-    p.add_argument("--unfrozen-blocks", type=int, default=0)
-    p.add_argument("--shared-mlp-position", action="store_true",
-                   help="decoder: ONE learned MLP of (x, y, level) for the position of the tokens and of the prompts (level 0)")
-    p.add_argument("--prompt-as-token", action="store_true",
-                   help="decoder (goes with --per-prompt-decoding): the prompt is a fifth token of its group, self-attention only inside the group")
-    p.add_argument("--per-prompt-decoding", action="store_true",
-                   help="decoder (goes with --prompt-as-token): one decoder pass per prompt on its own copy of the context")
-    p.add_argument("--unfreeze-decoder", action="store_true",
-                   help="also train the whole mask decoder (lr of --lr-blocks)")
-    p.add_argument("--steps", type=int, required=True, help="optimizer steps of THIS run")
-    p.add_argument("--images-per-step", type=int, default=32)
-    p.add_argument("--max-prompts", type=int, default=100, help="largest K in TRAINING")
-    p.add_argument("--val-max-prompts", type=int, default=0,
-                   help="largest K of the VALIDATION set (0 = same as --max-prompts); use 100 in diagnostic runs that train with a smaller K")
-    p.add_argument("--train-images", type=int, default=0,
-                   help="train only on the first N images after the validation ones (0 = all): overfitting diagnostic")
-    p.add_argument("--budget", type=int, default=2_000_000, help="micro-batch: images x Kmax x Nmax")
-    p.add_argument("--max-images", type=int, default=64, help="images per micro-batch, at most")
-    p.add_argument("--lr-new", type=float, default=1e-3)
-    p.add_argument("--lr-blocks", type=float, default=1e-5)
-    p.add_argument("--weight-decay", type=float, default=0.001)
-    p.add_argument("--warmup", type=int, default=500)
-    p.add_argument("--clip", type=float, default=1.0)
-    p.add_argument("--val-images", type=int, default=500)
-    p.add_argument("--eval-every", type=int, default=1000)
-    p.add_argument("--ckpt-every", type=int, default=1000)
-    p.add_argument("--keep-every", type=int, default=0,
-                   help="also keep a permanent copy of the weights (step_<N>.pt) every this many steps; 0 = never")
-    p.add_argument("--workers", type=int, default=6)
-    p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--val-seed", type=int, default=12345)
-    p.add_argument("--loss-chunk", type=int, default=16)
-    p.add_argument("--max-minutes", type=float, default=None)
-    p.add_argument("--no-amp", action="store_true")
-    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    helps = {  # --help text of the options whose meaning is not clear from the name
+        "resume-from": "phase-1 checkpoint (best.pt / last.pt)",
+        "steps": "optimizer steps of THIS run",
+        "shared-mlp-position": "decoder: ONE learned MLP of (x, y, level) for the position of the tokens and of the prompts (level 0)",
+        "prompt-as-token": "decoder (goes with --per-prompt-decoding): the prompt is a fifth token of its group, self-attention only inside the group",
+        "per-prompt-decoding": "decoder (goes with --prompt-as-token): one decoder pass per prompt on its own copy of the context",
+        "unfreeze-decoder": "also train the whole mask decoder (lr of --lr-blocks)",
+        "max-prompts": "largest K in TRAINING",
+        "val-max-prompts": "largest K of the VALIDATION set (0 = same as --max-prompts); use 100 in diagnostic runs that train with a smaller K",
+        "train-images": "train only on the first N images after the validation ones (0 = all): overfitting diagnostic",
+        "budget": "micro-batch: images x Kmax x Nmax",
+        "max-images": "images per micro-batch, at most",
+        "keep-every": "also keep a permanent copy of the weights (step_<N>.pt) every this many steps; 0 = never",
+    }
+    def add(name, **kwargs):
+        p.add_argument("--" + name, help=helps.get(name), **kwargs)
+    # Required
+    add("out", required=True)
+    add("tars", nargs="+", required=True)
+    add("stt-weights", required=True)
+    add("rho", type=float, required=True)
+    add("steps", type=int, required=True)
+    # On/off flags
+    for name in ("shared-mlp-position", "prompt-as-token", "per-prompt-decoding", "unfreeze-decoder", "no-amp"):
+        add(name, action="store_true")
+    # Numbers: the type of the default is the type of the option, so write a float default as 1.0, never 1
+    numbers = {
+        "unfrozen-blocks": 0, "images-per-step": 32, "max-prompts": 100, "val-max-prompts": 0, "train-images": 0,
+        "budget": 2_000_000, "max-images": 64, "lr-new": 1e-3, "lr-blocks": 1e-5, "weight-decay": 0.001,
+        "warmup": 500, "clip": 1.0, "val-images": 500, "eval-every": 1000, "ckpt-every": 1000, "keep-every": 0,
+        "workers": 6, "seed": 0, "val-seed": 12345, "loss-chunk": 16,
+    }
+    for name, default in numbers.items():
+        add(name, type=type(default), default=default)
+    # The rest
+    add("model", choices=MODELS, default="b")
+    add("resume-from", default=None)
+    add("max-minutes", type=float, default=None)
+    add("device", default="cuda" if torch.cuda.is_available() else "cpu")
     return p.parse_args(argv)
 
 
