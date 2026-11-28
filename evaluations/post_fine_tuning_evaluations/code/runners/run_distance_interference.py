@@ -34,6 +34,7 @@ from utilities.dataset_loaders import load_dataset
 from utilities.eval_protocol import center_point, mask_iou
 from runners.run_single_prompt import load_model, split_alias
 from runners.run_multi_prompt import read_records, segment_order
+from stt_tools.runner_options import add_runner_options
 
 DEFAULT_DATASETS = ("lvis", "ndispark", "bbbc038", "timberseg")
 DISTANCE_EDGES = (0.0, 0.1, 0.2, 0.4, math.inf)  # distance between the two prompts / longest side of the image
@@ -101,17 +102,9 @@ def evaluate_pairs(model, rho: float, dataset: str, name: str, image, masks, anc
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--root", required=True, help="folder prepared by download_datasets.py")
-    parser.add_argument("--out", default="results_pairs.jsonl")
-    parser.add_argument("--models", nargs="+", required=True, help="our models: ours:<run>@<checkpoint>=<alias>")
-    parser.add_argument("--datasets", nargs="+", default=list(DEFAULT_DATASETS))
+    add_runner_options(parser, out="results_pairs.jsonl", datasets=DEFAULT_DATASETS, required=("root", "models"),
+                       help={"models": "our models: ours:<run>@<checkpoint>=<alias>"})
     parser.add_argument("--anchors", type=int, default=4, help="anchor segments per image")
-    parser.add_argument("--device", default="cuda")
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--max-images", type=int, default=None, help="a random sample of N images per dataset")
-    parser.add_argument("--max-minutes", type=float, default=None,
-                        help="stop cleanly after this time (exit code 3): the same command resumes where it stopped")
-    parser.add_argument("--stt-weights", default=None, help="STT-B .pth for our models (downloaded if omitted)")
     args = parser.parse_args(argv)
 
     done = {(r["model"], r["dataset"], r["image"]) for r in read_records(args.out)}

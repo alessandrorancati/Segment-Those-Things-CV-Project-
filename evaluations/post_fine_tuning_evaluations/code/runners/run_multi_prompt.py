@@ -41,6 +41,7 @@ import numpy as np  # before torch: OMP error on some Anaconda setups
 from utilities.dataset_loaders import load_dataset
 from utilities.eval_protocol import center_point, mask_iou
 from runners.run_single_prompt import load_model, split_alias
+from stt_tools.runner_options import add_runner_options
 
 DEFAULT_DATASETS = ("lvis", "ndispark", "bbbc038", "timberseg")
 KMAX = 16
@@ -157,22 +158,10 @@ def format_curves(records, dataset: str, models: Sequence[str], **kwargs) -> str
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--root", help="folder prepared by download_datasets.py")
-    parser.add_argument("--out", default="results_multi.jsonl")
-    parser.add_argument("--models", nargs="+", default=[])
-    parser.add_argument("--datasets", nargs="+", default=list(DEFAULT_DATASETS))
-    parser.add_argument("--device", default="cuda")
+    add_runner_options(parser, out="results_multi.jsonl", datasets=DEFAULT_DATASETS, short_side=True, table=True,
+                       help={"seed": "seed of the order of the segments (and of --max-images)"})
     parser.add_argument("--kmax", type=int, default=KMAX)
-    parser.add_argument("--seed", type=int, default=0, help="seed of the order of the segments (and of --max-images)")
-    parser.add_argument("--max-images", type=int, default=None, help="a random sample of N images per dataset")
-    parser.add_argument("--max-minutes", type=float, default=None,
-                        help="stop cleanly after this time (exit code 3): the same command resumes where it stopped")
-    parser.add_argument("--stt-weights", default=None, help="STT-B .pth for our models (downloaded if omitted)")
     parser.add_argument("--min-images", type=int, default=MIN_IMAGES, help="images needed to show a k in the table")
-    parser.add_argument("--ours-short-side", type=int, default=None,
-                        help="our models only: bring every image to this length of its short side (the training scale, "
-                             "1500 for SA-1B) before the model; masks come back to the native size. Default: native")
-    parser.add_argument("--table", action="store_true", help="print the table of the records in --out and exit")
     args = parser.parse_args(argv)
 
     if not args.table:

@@ -35,6 +35,7 @@ from utilities.dataset_loaders import sa1b_items
 from utilities.eval_protocol import center_point
 from runners.run_multi_prompt import read_records, segment_order
 from runners.run_single_prompt import load_model, split_alias
+from stt_tools.runner_options import add_runner_options
 
 # torch is imported inside the functions that need it: the notebook only reads the records.
 
@@ -148,17 +149,13 @@ def format_table(records: Sequence[dict]) -> str:
 def main(argv: List[str] = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tar", help="uncompressed SA-1B shard, not used in the fine-tuning")
-    parser.add_argument("--out", default="results_extrapolation.jsonl")
-    parser.add_argument("--models", nargs="+", default=[], help="ours:<run folder>@<checkpoint>=<name>")
-    parser.add_argument("--device", default="cuda")
+    add_runner_options(parser, out="results_extrapolation.jsonl", root=False, table=True, help={
+        "models": "ours:<run folder>@<checkpoint>=<name>",
+        "seed": "seed of the order of the images and of the segments",
+        "max-images": "a random sample of N of the eligible images (the notebook uses 1000)",
+        "stt-weights": "STT-B .pth (downloaded if omitted)",
+    })
     parser.add_argument("--ks", nargs="+", type=int, default=list(KS))
-    parser.add_argument("--seed", type=int, default=0, help="seed of the order of the images and of the segments")
-    parser.add_argument("--max-images", type=int, default=None,
-                        help="a random sample of N of the eligible images (the notebook uses 1000)")
-    parser.add_argument("--max-minutes", type=float, default=None,
-                        help="stop cleanly after this time (exit code 3): the same command resumes where it stopped")
-    parser.add_argument("--stt-weights", default=None, help="STT-B .pth (downloaded if omitted)")
-    parser.add_argument("--table", action="store_true", help="print the table of the records in --out and exit")
     args = parser.parse_args(argv)
 
     if not args.table:
