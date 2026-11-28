@@ -34,10 +34,24 @@ from utilities.dataset_loaders import load_dataset
 from utilities.eval_protocol import center_point, mask_iou
 from runners.run_single_prompt import load_model, split_alias
 from runners.run_multi_prompt import read_records, segment_order
-from stt_tools.runner_options import add_runner_options
+from stt_tools.options import Option, make_parser
+from stt_tools.runner_options import SHARED, datasets_option, out_option
 
 DEFAULT_DATASETS = ("lvis", "ndispark", "bbbc038", "timberseg")
 DISTANCE_EDGES = (0.0, 0.1, 0.2, 0.4, math.inf)  # distance between the two prompts / longest side of the image
+
+OPTIONS = [
+    SHARED["root"].but(required=True),
+    out_option("results_pairs.jsonl"),
+    SHARED["models"].but(required=True, help="our models: ours:<run>@<checkpoint>=<alias>"),
+    datasets_option(DEFAULT_DATASETS),
+    Option("anchors", 4, help="anchor segments per image"),
+    SHARED["device"],
+    SHARED["seed"],
+    SHARED["max-images"],
+    SHARED["max-minutes"],
+    SHARED["stt-weights"],
+]
 
 
 def distance_band(distance_rel: float) -> int:
@@ -101,10 +115,7 @@ def evaluate_pairs(model, rho: float, dataset: str, name: str, image, masks, anc
 
 
 def main(argv=None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    add_runner_options(parser, out="results_pairs.jsonl", datasets=DEFAULT_DATASETS, required=("root", "models"),
-                       help={"models": "our models: ours:<run>@<checkpoint>=<alias>"})
-    parser.add_argument("--anchors", type=int, default=4, help="anchor segments per image")
+    parser = make_parser(OPTIONS, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args = parser.parse_args(argv)
 
     done = {(r["model"], r["dataset"], r["image"]) for r in read_records(args.out)}

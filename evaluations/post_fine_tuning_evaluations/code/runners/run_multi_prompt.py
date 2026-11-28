@@ -41,11 +41,28 @@ import numpy as np  # before torch: OMP error on some Anaconda setups
 from utilities.dataset_loaders import load_dataset
 from utilities.eval_protocol import center_point, mask_iou
 from runners.run_single_prompt import load_model, split_alias
-from stt_tools.runner_options import add_runner_options
+from stt_tools.options import Option, make_parser
+from stt_tools.runner_options import SHARED, datasets_option, out_option
 
 DEFAULT_DATASETS = ("lvis", "ndispark", "bbbc038", "timberseg")
 KMAX = 16
 MIN_IMAGES = 50  # a point of a curve is shown only if at least this many images stand behind it
+
+OPTIONS = [
+    SHARED["root"],
+    out_option("results_multi.jsonl"),
+    SHARED["models"],
+    datasets_option(DEFAULT_DATASETS),
+    SHARED["device"],
+    Option("kmax", KMAX),
+    SHARED["seed"].but(help="seed of the order of the segments (and of --max-images)"),
+    SHARED["max-images"],
+    SHARED["max-minutes"],
+    SHARED["stt-weights"],
+    Option("min-images", MIN_IMAGES, help="images needed to show a k in the table"),
+    SHARED["ours-short-side"],
+    SHARED["table"],
+]
 
 
 def read_records(path: str) -> List[dict]:
@@ -157,11 +174,7 @@ def format_curves(records, dataset: str, models: Sequence[str], **kwargs) -> str
 
 
 def main(argv=None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    add_runner_options(parser, out="results_multi.jsonl", datasets=DEFAULT_DATASETS, short_side=True, table=True,
-                       help={"seed": "seed of the order of the segments (and of --max-images)"})
-    parser.add_argument("--kmax", type=int, default=KMAX)
-    parser.add_argument("--min-images", type=int, default=MIN_IMAGES, help="images needed to show a k in the table")
+    parser = make_parser(OPTIONS, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args = parser.parse_args(argv)
 
     if not args.table:

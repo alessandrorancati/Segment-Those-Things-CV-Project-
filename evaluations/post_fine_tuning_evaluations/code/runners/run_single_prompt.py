@@ -25,9 +25,24 @@ import numpy as np  # before torch: OMP error on some Anaconda setups
 
 from utilities.dataset_loaders import load_dataset, subsample
 from utilities.eval_protocol import center_point, mask_iou
-from stt_tools.runner_options import add_runner_options
+from stt_tools.options import make_parser
+from stt_tools.runner_options import SHARED, datasets_option, out_option
 
 DEFAULT_DATASETS = ("ndd20", "timberseg", "egohos", "zerowaste")
+
+OPTIONS = [
+    SHARED["root"],
+    out_option("results.jsonl"),
+    SHARED["models"],
+    datasets_option(DEFAULT_DATASETS),
+    SHARED["device"],
+    SHARED["max-images"].but(help="a random sample of N images of each dataset (quick check, fixed seed)"),
+    SHARED["seed"].but(help="seed of the subsample of the large datasets"),
+    SHARED["max-minutes"],
+    SHARED["stt-weights"],
+    SHARED["ours-short-side"],
+    SHARED["table"],
+]
 
 
 def read_records(path: str):
@@ -133,11 +148,7 @@ def evaluate_model(model, name, dataset, items, out_path, done, log_every=50, de
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    add_runner_options(parser, out="results.jsonl", datasets=DEFAULT_DATASETS, short_side=True, table=True, help={
-        "max-images": "a random sample of N images of each dataset (quick check, fixed seed)",
-        "seed": "seed of the subsample of the large datasets",
-    })
+    parser = make_parser(OPTIONS, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args = parser.parse_args()
 
     if not args.table:

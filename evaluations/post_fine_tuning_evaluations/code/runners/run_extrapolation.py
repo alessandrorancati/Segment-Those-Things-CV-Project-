@@ -35,13 +35,27 @@ from utilities.dataset_loaders import sa1b_items
 from utilities.eval_protocol import center_point
 from runners.run_multi_prompt import read_records, segment_order
 from runners.run_single_prompt import load_model, split_alias
-from stt_tools.runner_options import add_runner_options
+from stt_tools.options import Option, make_parser
+from stt_tools.runner_options import SHARED, out_option
 
 # torch is imported inside the functions that need it: the notebook only reads the records.
 
 KS = (1, 2, 4, 8, 16, 20, 30, 40, 50, 60, 70, 80, 90, 100)
 DATASET = "sa1b"  # part of the seed of the order of the segments
 CHUNK = 16  # masks reconstructed at once at full resolution
+
+OPTIONS = [
+    Option("tar", help="uncompressed SA-1B shard, not used in the fine-tuning"),
+    out_option("results_extrapolation.jsonl"),
+    SHARED["models"].but(help="ours:<run folder>@<checkpoint>=<name>"),
+    SHARED["device"],
+    Option("ks", list(KS), type=int, nargs="+"),
+    SHARED["seed"].but(help="seed of the order of the images and of the segments"),
+    SHARED["max-images"].but(help="a random sample of N of the eligible images (the notebook uses 1000)"),
+    SHARED["max-minutes"],
+    SHARED["stt-weights"].but(help="STT-B .pth (downloaded if omitted)"),
+    SHARED["table"],
+]
 
 
 def evaluate_image(model, name: str, image: np.ndarray, runs: Sequence[np.ndarray], ks: Sequence[int], seed: int):
@@ -147,15 +161,7 @@ def format_table(records: Sequence[dict]) -> str:
 
 
 def main(argv: List[str] = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--tar", help="uncompressed SA-1B shard, not used in the fine-tuning")
-    add_runner_options(parser, out="results_extrapolation.jsonl", root=False, table=True, help={
-        "models": "ours:<run folder>@<checkpoint>=<name>",
-        "seed": "seed of the order of the images and of the segments",
-        "max-images": "a random sample of N of the eligible images (the notebook uses 1000)",
-        "stt-weights": "STT-B .pth (downloaded if omitted)",
-    })
-    parser.add_argument("--ks", nargs="+", type=int, default=list(KS))
+    parser = make_parser(OPTIONS, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args = parser.parse_args(argv)
 
     if not args.table:
