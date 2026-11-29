@@ -31,7 +31,7 @@ from typing import List, Sequence
 
 import numpy as np  # before torch: OMP error on some Anaconda setups
 
-from utilities.dataset_loaders import sa1b_items
+from stt_tools.dataset_loaders import sa1b_items
 from utilities.eval_protocol import center_point
 from runners.run_multi_prompt import read_records, segment_order
 from runners.run_single_prompt import load_model, split_alias

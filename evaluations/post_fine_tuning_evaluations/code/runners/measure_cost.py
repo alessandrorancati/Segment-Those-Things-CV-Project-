@@ -355,7 +355,7 @@ def aggregate(records: Sequence[dict], keys: Sequence[str], fields: Sequence[str
 
 # --------------------------------------------------------------------------------------------- the two experiments
 def run_single(args, device) -> None:
-    from utilities.dataset_loaders import load_dataset
+    from stt_tools.dataset_loaders import load_dataset
     from utilities.eval_protocol import center_point
     from runners.run_multi_prompt import segment_order
 

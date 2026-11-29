@@ -19,7 +19,7 @@ import os
 
 import numpy as np  # before torch: OMP error on some Anaconda setups
 
-from utilities.dataset_loaders import load_dataset
+from stt_tools.dataset_loaders import load_dataset
 from utilities.eval_protocol import center_point, mask_iou
 
 IMAGE, SEGMENT, PAD, SCALE = "images/000185.png", 15, 250, 2

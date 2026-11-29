@@ -23,7 +23,7 @@ from collections import defaultdict
 
 import numpy as np  # before torch: OMP error on some Anaconda setups
 
-from utilities.dataset_loaders import load_dataset, subsample
+from stt_tools.dataset_loaders import load_dataset, subsample
 from utilities.eval_protocol import center_point, mask_iou
 from stt_tools.options import make_parser
 from stt_tools.runner_options import SHARED, datasets_option, out_option

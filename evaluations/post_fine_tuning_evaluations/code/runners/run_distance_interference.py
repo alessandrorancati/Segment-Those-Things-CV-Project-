@@ -30,7 +30,7 @@ from typing import Dict, List
 
 import numpy as np  # before torch: OMP error on some Anaconda setups
 
-from utilities.dataset_loaders import load_dataset
+from stt_tools.dataset_loaders import load_dataset
 from utilities.eval_protocol import center_point, mask_iou
 from runners.run_single_prompt import load_model, split_alias
 from runners.run_multi_prompt import read_records, segment_order

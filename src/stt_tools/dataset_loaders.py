@@ -1,7 +1,8 @@
 """
 Loaders of the evaluation datasets (zero-shot single point valid mask evaluation). Every dataset becomes a list of
 `Item`s: an image plus the binary masks of its segments, loaded lazily so that thousands of 4000-pixel images are never
-in memory together. The data is NOT in the repository: `download_datasets.py` fetches it (or prints how to).
+in memory together. The data is NOT in the repository: evaluations/post_fine_tuning_evaluations/code/utilities/
+download_datasets.py fetches it (or prints how to). Used by the evaluation runners (code/runners/) and utilities.
 
     items = load_dataset("ndd20", root)           # root = folder that holds one sub-folder per dataset
     items = subsample(items)                      # ~10k masks, as SAM does for the large datasets
@@ -17,7 +18,7 @@ What counts as a segment, dataset by dataset (the choice that decides which numb
   ratio of masks per image of SAM's Table 7 (about 3.4).
 - zerowaste: every annotated object of ZeroWaste-f (COCO polygons, 4 material classes) of the train split, as SAM.
 
-Datasets of the multi-prompt evaluation (images with many segments, see run_multi_prompt.py):
+Datasets of the multi-prompt evaluation (images with many segments, see code/runners/run_multi_prompt.py):
 
 - lvis: every LVIS v1 annotation of the 4809 validation images that come from COCO val2017 (polygons). LVIS is not
   exhaustive (an image only has masks for some categories), which does not matter: we choose the segments to prompt
@@ -280,7 +281,7 @@ def sa1b_items(tar_path: str, min_masks: int = 1) -> List[Item]:
 
     Not in LOADERS: it takes the path of a tar, not the folder of the evaluation datasets.
     """
-    root = str(Path(__file__).resolve().parents[4])  # the repository root, for training
+    root = str(Path(__file__).resolve().parents[2])  # the repository root (src/stt_tools/ is two levels down), for training
     if root not in sys.path:
         sys.path.insert(0, root)
     from training.code.sa1b import decode_rle_counts, index_tar

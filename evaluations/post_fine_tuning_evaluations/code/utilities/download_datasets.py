@@ -8,7 +8,7 @@ Single-prompt evaluation: ndd20, timberseg, egohos, zerowaste (about 18 GB of ar
 extracted). Multi-prompt evaluation: lvis, ndispark, bbbc038 (about 1.1 GB), and timberseg, shared with the other.
 
 Each archive is checked against its MD5 when it is known and extracted into <root>/<dataset>/data, the layout that
-`dataset_loaders.py` reads. What is already extracted is left alone.
+`src/stt_tools/dataset_loaders.py` reads. What is already extracted is left alone.
 
 --minimal extracts only what the evaluation reads (about 11 GB for the single-prompt datasets): TimberSeg `original`,
 EgoHOS train frames of Ego4D and THU-READ, ZeroWaste-f train. --delete-archives removes each archive once it is
@@ -79,7 +79,7 @@ DATASETS = {
     )],
 }
 
-# --minimal: the members of each archive that the loaders of dataset_loaders.py read (None = everything).
+# --minimal: the members of each archive that the loaders of src/stt_tools/dataset_loaders.py read (None = everything).
 MINIMAL = {
     "zerowaste": r"^splits_final_deblurred/train/(data/|labels\.json$)",
     "timberseg": r"^y5npsm3gkj-2/original/",
