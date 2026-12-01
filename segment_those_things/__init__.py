@@ -4,6 +4,8 @@ from .adaptive_multi_foveation import (
     FoveationMetadata,
     FoveationOutput,
     Foveator,
+    PreparedImage,
+    Pyramid,
     round_half_down,
 )
 from .model import (

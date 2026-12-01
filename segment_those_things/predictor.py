@@ -23,6 +23,7 @@ from .adaptive_multi_foveation import (
     IMAGENET_STD,
     FoveationOutput,
     Foveator,
+    PreparedImage,
 )
 from .model import SegmentThoseThings
 
@@ -50,7 +51,7 @@ class SegmentThoseThingsPredictor:
     @torch.no_grad()
     def prepare_inputs(
         self,
-        image: torch.Tensor,
+        image: Union[torch.Tensor, PreparedImage],
         prompts: Union[torch.Tensor, Sequence[Sequence[float]]],
     ) -> Tuple[tuple, FoveationOutput]:
         """
@@ -104,12 +105,14 @@ class SegmentThoseThingsPredictor:
     @torch.no_grad()
     def get_prediction(
         self,
-        image: torch.Tensor,
+        image: Union[torch.Tensor, PreparedImage],
         prompts: Union[torch.Tensor, Sequence[Sequence[float]]],
     ) -> Prediction:
         """
         Parameters:
-        - image (3, H, W): uint8 in [0, 255] or floating point in [0, 1] (the Foveator's contract).
+        - image (3, H, W): uint8 in [0, 255] or floating point in [0, 1] (the Foveator's contract);
+          or its `Foveator.prepare_image`, to share the work on the image between several calls
+          (same result).
         - prompts (K, 2): K >= 1 points (x, y) in the original image, pixel-index coordinates.
 
         The model and the image must be on the same device. The candidates are all returned.

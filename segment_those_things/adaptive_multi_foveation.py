@@ -16,7 +16,7 @@
 
 import math
 from dataclasses import dataclass
-from typing import NamedTuple, Sequence, Tuple, Union
+from typing import NamedTuple, Optional, Sequence, Tuple, Union
 
 import torch
 
@@ -85,6 +85,40 @@ class FoveationOutput(NamedTuple):
     leaves: torch.Tensor
     valid_mask: torch.Tensor
     metadata: FoveationMetadata
+
+
+class Pyramid:
+    """
+    The pyramid of 2 x 2 average poolings of planes in the padded domain: level j is level j - 1
+    pooled once, so a leaf of side token_size * 2**j reads its token_size x token_size window in
+    level j. A level is computed the first time it is asked for and then kept; it is only read.
+    """
+
+    def __init__(self, base: torch.Tensor) -> None:
+        self.levels = [base]
+
+    def __getitem__(self, level: int) -> torch.Tensor:
+        while len(self.levels) <= level:
+            self.levels.append(
+                torch.nn.functional.avg_pool2d(self.levels[-1], kernel_size=2, stride=2)
+            )
+        return self.levels[level]
+
+
+class PreparedImage(NamedTuple):
+    """
+    Result of `Foveator.prepare_image`: the work on one image that does not depend on the prompts
+    (float32 conversion, padding, pooling pyramid), done once for every tokenization of that image.
+    `Foveator.forward` takes it in place of the image and gives the same output. It belongs to
+    the caller: the Foveator keeps nothing.
+
+    - pyramid: the Pyramid of the padded image (pyramid[0] is the output of preprocess_image).
+    - width, height: the size of the ORIGINAL image.
+    """
+
+    pyramid: Pyramid
+    width: int
+    height: int
 
 
 def _min_axis_distance(p: float, lower: int, upper: int) -> float:
@@ -453,8 +487,26 @@ class Foveator(torch.nn.Module):
         ] = image
         return padded_image
 
+    def prepare_image(self, image: torch.Tensor) -> PreparedImage:
+        """
+        # This function does once the work on an image that every tokenization of it repeats:
+        # preprocess_image, and the pooling pyramid (each level is computed when first needed and
+        # kept). Give the result to forward in place of the image to tokenize the same image with
+        # other prompts: the output is the same as with the image itself.
+        # Input: image (Tensor of shape [3, H, W]), as for preprocess_image.
+        # Output: PreparedImage
+        """
+        return PreparedImage(
+            pyramid=Pyramid(self.preprocess_image(image)),
+            width=image.shape[2],
+            height=image.shape[1],
+        )
+
     def extract_foveated_image(
-        self, padded_image: torch.Tensor, leaves: torch.Tensor
+        self,
+        padded_image: torch.Tensor,
+        leaves: torch.Tensor,
+        pyramid: Optional[Pyramid] = None,
     ) -> torch.Tensor:
         """
         # This function extracts a set of tokens representing a foveated version of the input image.
@@ -464,6 +516,8 @@ class Foveator(torch.nn.Module):
         # Input:
         # - padded_image (Tensor of shape [3, Hp, Wp], float32): the output of preprocess_image.
         # - leaves (Tensor of shape [N, 3], int64): rows (x, y, side).
+        # - pyramid (Pyramid of padded_image, optional): its levels are used and kept, instead of
+        #   being computed for this call only (see prepare_image).
         # Output: foveated tokens (Tensor of shape [N, 3, token_size, token_size], float32), in the order of the leaves.
         """
         if not padded_image.ndim == 3:
@@ -478,10 +532,13 @@ class Foveator(torch.nn.Module):
             raise ValueError(
                 "[Foveator.extract_foveated_image]: Expected float32 images (see preprocess_image)."
             )
-        return self.extract_foveated_planes(padded_image, leaves)
+        return self.extract_foveated_planes(padded_image, leaves, pyramid)
 
     def extract_foveated_planes(
-        self, planes: torch.Tensor, leaves: torch.Tensor
+        self,
+        planes: torch.Tensor,
+        leaves: torch.Tensor,
+        pyramid: Optional[Pyramid] = None,
     ) -> torch.Tensor:
         """
         # The same extraction as extract_foveated_image for ANY number of channels C >= 1: the
@@ -490,6 +547,7 @@ class Foveator(torch.nn.Module):
         # Input:
         # - planes (Tensor of shape [C, Hp, Wp], float32), already in the padded domain.
         # - leaves (Tensor of shape [N, 3], int64): rows (x, y, side).
+        # - pyramid (Pyramid whose level 0 is `planes`, optional): see extract_foveated_image.
         # Output: tokens (Tensor of shape [N, C, token_size, token_size], float32), in the order of the leaves.
         """
         if planes.ndim != 3 or planes.shape[0] < 1:
@@ -506,6 +564,12 @@ class Foveator(torch.nn.Module):
             planes.shape[2],
             planes.shape[1],
         )
+        if pyramid is None:
+            pyramid = Pyramid(planes)  # its levels are dropped after this call
+        elif pyramid.levels[0] is not planes:
+            raise ValueError(
+                "[Foveator.extract_foveated_planes]: Expected the pyramid of these planes."
+            )
         padded_image = planes
 
         device = padded_image.device
@@ -521,8 +585,8 @@ class Foveator(torch.nn.Module):
         offsets = torch.arange(self.token_size, device=device)
         max_stride = int(stride_by_leaf.max())
 
-        # Only the levels that are needed are computed, one at a time.
-        level_image = padded_image
+        # Only the levels up to the coarsest leaf are computed (or taken from the pyramid).
+        level = 0
         stride = 1
         while True:
             (indices,) = torch.nonzero(stride_by_leaf == stride, as_tuple=True)
@@ -531,12 +595,10 @@ class Foveator(torch.nn.Module):
                 rows = (y[indices] // stride).view(-1, 1, 1) + offsets.view(1, -1, 1)
                 cols = (x[indices] // stride).view(-1, 1, 1) + offsets.view(1, 1, -1)
                 # (C, M, T, T) -> (M, C, T, T)
-                tokens[indices] = level_image[:, rows, cols].permute(1, 0, 2, 3)
+                tokens[indices] = pyramid[level][:, rows, cols].permute(1, 0, 2, 3)
             if stride >= max_stride:
                 break
-            level_image = torch.nn.functional.avg_pool2d(
-                level_image, kernel_size=2, stride=2
-            )
+            level += 1
             stride *= 2
 
         return tokens
@@ -630,21 +692,28 @@ class Foveator(torch.nn.Module):
 
     def forward(
         self,
-        image: torch.Tensor,
+        image: Union[torch.Tensor, PreparedImage],
         prompts: Union[torch.Tensor, Sequence[Sequence[float]]],
     ) -> FoveationOutput:
         """
         # This function tokenizes ONE image given K >= 1 positive point prompts.
         # Input:
-        # - image (Tensor of shape [3, H, W]): uint8 in [0, 255] or floating point in [0, 1].
+        # - image (Tensor of shape [3, H, W]): uint8 in [0, 255] or floating point in [0, 1]; or the
+        #   PreparedImage of such an image (prepare_image), to share its preprocessing and pyramid
+        #   between several calls.
         # - prompts (Tensor or sequence of shape [K, 2]): (x, y) in the original image.
         # Output: FoveationOutput(tokens, leaves, valid_mask, metadata), tensors on the device of the image.
         """
-        padded_image = self.preprocess_image(image)
-        leaves, metadata = self.build_leaves((image.shape[2], image.shape[1]), prompts)
-        leaves = leaves.to(image.device)
+        prepared = image if isinstance(image, PreparedImage) else self.prepare_image(image)
+        padded_image = prepared.pyramid[0]
+        leaves, metadata = self.build_leaves((prepared.width, prepared.height), prompts)
+        if padded_image.shape[1:] != (metadata.padded_height, metadata.padded_width):
+            raise ValueError(
+                "[Foveator.forward]: The image was prepared by a Foveator with another padding rule."
+            )
+        leaves = leaves.to(padded_image.device)
         return FoveationOutput(
-            tokens=self.extract_foveated_image(padded_image, leaves),
+            tokens=self.extract_foveated_image(padded_image, leaves, prepared.pyramid),
             leaves=leaves,
             valid_mask=self.get_in_bounds_tokens(leaves, metadata),
             metadata=metadata,
