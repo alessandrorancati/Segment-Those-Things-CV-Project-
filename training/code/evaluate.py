@@ -48,12 +48,15 @@ def prompt_ious(
         reconstructed = foveator.reconstruct(
             logits[start : start + chunk].permute(1, 0, 2, 3).float(), leaves, metadata
         )
-        predicted = reconstructed > threshold
-        truth = gt_masks[start : start + chunk]
-        intersection = (predicted & truth).sum(dim=(1, 2)).float()
-        union = (predicted | truth).sum(dim=(1, 2)).float()
-        ious.append(intersection / union.clamp(min=1.0))
+        ious.append(_ious(reconstructed > threshold, gt_masks[start : start + chunk]))
     return torch.cat(ious)
+
+
+def _ious(predicted: torch.Tensor, truth: torch.Tensor) -> torch.Tensor:
+    """IoU of every pair of (K, H, W) bool masks: (K,) float, 0 where both are empty."""
+    intersection = (predicted & truth).sum(dim=(1, 2)).float()
+    union = (predicted | truth).sum(dim=(1, 2)).float()
+    return intersection / union.clamp(min=1.0)
 
 
 def prompt_masks(
@@ -188,6 +191,7 @@ def evaluate_detailed(
     weights: LossWeights = LossWeights(),
     loss_chunk: int = 16,
     max_spec_prompts: int = 16,
+    chunk: int = 32,
 ) -> List[dict]:
     """
     One record per image, for the diagnostics (not for the training curves):
@@ -197,6 +201,9 @@ def evaluate_detailed(
     - oracle: mean over the prompts of the IoU of the BEST of the 3 candidates (threshold 0);
     - dice, loss: the soft Dice and the loss of the training objective (best candidate);
     - spec: for 2 <= k <= max_spec_prompts, the prompt_specificity of the chosen masks, else None.
+
+    `chunk`: prompts reconstructed at once at full resolution (as in prompt_ious). The chosen masks are reconstructed
+    once for all the thresholds and the specificity, each candidate once for the oracle.
     """
     model.eval()
     records = []
@@ -218,22 +225,29 @@ def evaluate_detailed(
                 per_candidate = logits[b, :k, :, :n]  # (K, M, N, T, T)
                 index = chosen[b, :k].view(k, 1, 1, 1, 1).expand(k, 1, n, *logits.shape[-2:])
                 selected = per_candidate.gather(1, index).squeeze(1)
-                miou = {
-                    float(t): float(
-                        prompt_ious(foveator, selected, mb.leaves[b], metadata, gt, threshold=t).mean()
+                # The chosen masks are reconstructed once, `chunk` prompts at a time as in prompt_ious, and that
+                # reconstruction is thresholded for every threshold and for the specificity.
+                leaves = mb.leaves[b].to(selected.device)
+                with_spec = 2 <= k <= max_spec_prompts
+                ious = {float(t): [] for t in thresholds}
+                pred = []
+                for start in range(0, k, chunk):
+                    reconstructed = foveator.reconstruct(
+                        selected[start : start + chunk].permute(1, 0, 2, 3).float(), leaves, metadata
                     )
-                    for t in thresholds
-                }
+                    truth = gt[start : start + chunk]
+                    for t in ious:
+                        ious[t].append(_ious(reconstructed > t, truth))
+                    if with_spec:
+                        pred.append(reconstructed > 0.0)
+                miou = {t: float(torch.cat(values).mean()) for t, values in ious.items()}
                 best = torch.stack(
                     [
-                        prompt_ious(foveator, per_candidate[:, m], mb.leaves[b], metadata, gt)
+                        prompt_ious(foveator, per_candidate[:, m], leaves, metadata, gt, chunk)
                         for m in range(per_candidate.shape[1])
                     ]
                 ).max(dim=0).values
-                spec = None
-                if 2 <= k <= max_spec_prompts:
-                    pred = prompt_masks(foveator, selected, mb.leaves[b], metadata)
-                    spec = prompt_specificity(pred, gt)
+                spec = prompt_specificity(torch.cat(pred), gt) if with_spec else None
                 records.append({
                     "k": k, "miou": miou, "oracle": float(best.mean()),
                     "dice": float(out.dice[b]), "loss": float(out.total[b]), "spec": spec,
