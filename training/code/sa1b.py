@@ -51,11 +51,56 @@ def decode_rle_counts(counts) -> np.ndarray:
     per character, continuation bit 0x20, sign bit 0x10, deltas from the second-previous run) or
     an uncompressed list. The runs alternate background, foreground, background, ... and go
     through the mask in column-major order (index = x * height + y).
+
+    A string is decoded with numpy array operations (`_decode_rle_string_numpy`). The strings that
+    path cannot decode exactly (non-ASCII characters, a value of more than 7 characters, a last
+    value without its end) go through the character loop (`_decode_rle_string_loop`), which gives
+    the same runs, or the same error, as before.
     """
     if isinstance(counts, (list, tuple, np.ndarray)):
         return np.asarray(counts, dtype=np.int64)
     if isinstance(counts, bytes):
         counts = counts.decode("ascii")
+    runs = _decode_rle_string_numpy(counts)
+    return runs if runs is not None else _decode_rle_string_loop(counts)
+
+
+# The longest value the numpy path takes. 7 characters hold 35 bits, so every value, and every sum
+# of deltas below, fits in int64 (an SA-1B value, at most height x width pixels, needs 5).
+_MAX_CHARACTERS_PER_VALUE = 7
+
+
+def _decode_rle_string_numpy(counts) -> Optional[np.ndarray]:
+    """The runs of an RLE string, or None when only the loop gives exactly its result."""
+    if not isinstance(counts, str) or not counts.isascii() or len(counts) >= 2**28:
+        return None
+    if not counts:
+        return np.zeros(0, dtype=np.int64)
+    c = np.frombuffer(counts.encode("ascii"), dtype=np.uint8).astype(np.int64) - 48
+    last = (c & 0x20) == 0  # the last character of each value has no continuation bit
+    if not last[-1]:
+        return None  # the last value has no end: the loop raises its error
+    ends = np.flatnonzero(last)
+    starts = np.concatenate(([0], ends[:-1] + 1))
+    lengths = ends - starts + 1
+    if int(lengths.max()) > _MAX_CHARACTERS_PER_VALUE:
+        return None
+    # 5 bits per character, the first character of a value holding the lowest ones; the bits do not
+    # overlap, so their sum is the value. A sign bit in the last character makes it negative.
+    position = np.arange(len(c)) - np.repeat(starts, lengths)
+    x = np.add.reduceat((c & 0x1F) << (5 * position), starts)
+    negative = (c[ends] & 0x10) != 0
+    x[negative] |= np.left_shift(-1, 5 * lengths[negative])
+    # From the fourth value on, a value is the delta from the second-previous run: runs 1, 3, 5, ...
+    # are the running sums of values 1, 3, 5, ...; runs 2, 4, 6, ... those of values 2, 4, 6, ...
+    runs = x.copy()
+    runs[1::2] = np.cumsum(x[1::2])
+    runs[2::2] = np.cumsum(x[2::2])
+    return runs
+
+
+def _decode_rle_string_loop(counts) -> np.ndarray:
+    """The runs of an RLE string, one character at a time (the reference decoder)."""
     runs: List[int] = []
     p = 0
     while p < len(counts):
