@@ -33,6 +33,7 @@ import numpy as np  # noqa: F401  (before torch: OMP error on some Anaconda setu
 import torch
 
 from segment_those_things.adaptive_multi_foveation import Foveator
+from stt_tools.cache import Replay
 from stt_tools.options import Option, make_parser
 from segment_those_things.model import (
     SegmentThoseThings,
@@ -119,6 +120,9 @@ TRAIN_OPTIONS = [
     Option("clip", 1.0),
     Option("val-images", 500),
     Option("eval-every", 1000),
+    Option("cache-validation", flag=True,
+           help="keep the validation steps in RAM after the first evaluation (same results, no reloading; "
+                "about 1-2 MB per validation image)"),
     Option("ckpt-every", 1000),
     Option("keep-every", 0,
            help="also keep a permanent copy of the weights (step_<N>.pt) every this many steps; 0 = never"),
@@ -297,6 +301,9 @@ def run(args: argparse.Namespace) -> str:
         dataset, batch_sampler=val_chunks, collate_fn=collator, num_workers=args.workers,
         worker_init_fn=single_thread_worker,
     )
+    if args.cache_validation:
+        # The validation items are fixed, so every evaluation gets the same steps: they are built once.
+        val_loader = Replay(val_loader)
 
     def do_eval() -> None:
         nonlocal best

@@ -11,6 +11,11 @@ its own top-1 mask, the score is the IoU with the whole ground-truth segment at 
 dataset is the mean over ALL its segments (not over images). One JSON line per segment is appended to --out; a run
 that stops is resumed where it stopped (an image is skipped if all its segments of that model are already there).
 Use --max-images for a quick check, and a GPU for the real run.
+
+All the models are loaded at once and every image is loaded, and its center points computed, once for all of them
+(stt_tools.image_loop), so the lines of the models alternate image by image. Every record also says which weights
+("weights", the start of the sha256 of our checkpoints; null for the baselines) and which --ours-short-side
+("short_side") it was made with: a run that finds records of the same alias made with others stops.
 """
 
 import argparse
@@ -20,11 +25,13 @@ import random
 import sys
 import time
 from collections import defaultdict
+from typing import List, NamedTuple, Tuple
 
 import numpy as np  # before torch: OMP error on some Anaconda setups
 
 from stt_tools.dataset_loaders import load_dataset, subsample
 from utilities.eval_protocol import center_point, mask_iou
+from stt_tools.image_loop import TimeLimit, evaluate_images
 from stt_tools.options import make_parser
 from stt_tools.runner_options import SHARED, datasets_option, out_option
 
@@ -115,36 +122,32 @@ def load_model(name: str, device: str, stt_weights=None, ours_short_side=None):
     return load_baseline(name, device)
 
 
-class TimeLimit(Exception):
-    """Raised between two images when --max-minutes has passed: everything written so far is kept."""
+class ImageData(NamedTuple):
+    """What every model of the run gets for one image: its segments and their center points (the prompts)."""
+
+    dataset: str
+    name: str
+    image: np.ndarray
+    masks: List[np.ndarray]
+    points: List[Tuple[int, int]]
 
 
-def evaluate_model(model, name, dataset, items, out_path, done, log_every=50, deadline=None):
-    started = time.time()
-    with open(out_path, "a", encoding="utf8") as out:
-        for i, item in enumerate(items):
-            if (name, dataset, item.name) in done:
-                continue
-            if deadline is not None and time.time() > deadline:
-                raise TimeLimit
-            image, masks = item.load()
-            points = [center_point(m) for m in masks]
-            predicted = model.predict(image, points) if points else []
-            for k, (mask, truth, point) in enumerate(zip(predicted, masks, points)):
-                out.write(
-                    json.dumps(
-                        {
-                            "model": name, "dataset": dataset, "image": item.name, "segment": k,
-                            "point": list(point), "area": int(truth.sum()),
-                            "height": image.shape[0], "width": image.shape[1],
-                            "iou": mask_iou(mask, truth),
-                        }
-                    )
-                    + "\n"
-                )
-            out.flush()
-            if (i + 1) % log_every == 0:
-                print(f"  {name} {dataset}: {i + 1}/{len(items)} images, {time.time() - started:.0f}s", flush=True)
+def prepare_image(dataset: str, name: str, image, masks) -> ImageData:
+    return ImageData(dataset, name, image, masks, [center_point(m) for m in masks])
+
+
+def evaluate_image(model, data: ImageData) -> List[dict]:
+    """The records of one model on one image: one per segment, with the IoU of the mask returned for its point."""
+    predicted = model.predict(data.image, data.points) if data.points else []
+    return [
+        {
+            "dataset": data.dataset, "image": data.name, "segment": k,
+            "point": list(point), "area": int(truth.sum()),
+            "height": data.image.shape[0], "width": data.image.shape[1],
+            "iou": mask_iou(mask, truth),
+        }
+        for k, (mask, truth, point) in enumerate(zip(predicted, data.masks, data.points))
+    ]
 
 
 def main() -> None:
@@ -152,7 +155,6 @@ def main() -> None:
     args = parser.parse_args()
 
     if not args.table:
-        done = {(r["model"], r["dataset"], r["image"]) for r in read_records(args.out)}
         all_items = {}  # the lists are built once, not once per model (EgoHOS reads thousands of label files)
         for dataset in args.datasets:
             items = subsample(load_dataset(dataset, args.root), seed=args.seed)
@@ -160,17 +162,15 @@ def main() -> None:
                 items = random.Random(args.seed).sample(items, len(items))[: args.max_images]
             all_items[dataset] = items
         deadline = time.time() + 60 * args.max_minutes if args.max_minutes else None
-        for spec in args.models:
-            spec, name = split_alias(spec)          # name = what the records are called (the alias, if any)
-            model = load_model(spec, args.device, args.stt_weights, args.ours_short_side)
-            for dataset, items in all_items.items():
-                print(f"{name} on {dataset}: {len(items)} images", flush=True)
-                try:
-                    evaluate_model(model, name, dataset, items, args.out, done, deadline=deadline)
-                except TimeLimit:
-                    print("time limit reached: run the same command again to resume", flush=True)
-                    sys.exit(3)
-            del model
+        # name = what the records are called (the alias, if any)
+        models = [(name, load_model(spec, args.device, args.stt_weights, args.ours_short_side))
+                  for spec, name in map(split_alias, args.models)]
+        try:
+            evaluate_images(models, all_items, args.out, read_records(args.out), prepare_image, evaluate_image,
+                            deadline)
+        except TimeLimit:
+            print("time limit reached: run the same command again to resume", flush=True)
+            sys.exit(3)
     print(format_table(read_records(args.out), args.datasets if not args.table else None))
 
 

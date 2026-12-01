@@ -144,3 +144,10 @@ one after the first has printed the number of images.
 The runners append to the file given with `--out` and skip what is already in it, so the same command resumes an
 interrupted run. The first three also accept `--max-minutes` (stop cleanly after that time) and `--max-images` (quick
 check on a random sample). The extrapolation runner also accepts `--max-minutes`. `--help` lists all the options.
+
+The first three load all the models of the command at once and go through the images once, every model on every image,
+so the records of the models alternate image by image (about 2 GB of GPU memory for the seven models of the
+single-prompt command). Records written since November 2026 also carry `weights` (the start of the sha256 of our
+checkpoint, `null` for the baselines) and `short_side` (`--ours-short-side`). A run stops if its output file already
+holds records of the same alias made with other weights or another short side: write to another file or use another
+alias. The records in the archive predate these two fields and are read as before.

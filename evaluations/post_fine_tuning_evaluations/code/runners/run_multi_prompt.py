@@ -24,7 +24,9 @@ STT-B is left out: it cannot take more than one prompt. The protocol:
   every k to the images that reach `kmax` (`fixed_images=True`).
 
 One JSON line per (image, k, segment); a run that stops is resumed where it stopped (an image is skipped if the model
-already has records for it).
+already has records for it). As in run_single_prompt.py, all the models are loaded at once, every image is loaded and
+prepared (order, center points) once for all of them, and every record says which weights and short side it was made
+with. Our model prepares an image once for all its passes (OursWrapper.session).
 """
 
 import argparse
@@ -34,13 +36,14 @@ import random
 import sys
 import time
 from collections import defaultdict
-from typing import Dict, List, Sequence
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np  # before torch: OMP error on some Anaconda setups
 
 from stt_tools.dataset_loaders import load_dataset
 from utilities.eval_protocol import center_point, mask_iou
 from runners.run_single_prompt import load_model, split_alias
+from stt_tools.image_loop import TimeLimit, evaluate_images
 from stt_tools.options import Option, make_parser
 from stt_tools.runner_options import SHARED, datasets_option, out_option
 
@@ -86,18 +89,38 @@ def segment_order(dataset: str, image: str, n: int, kmax: int, seed: int) -> Lis
     return order[:kmax]
 
 
-def evaluate_image(model, joint: bool, dataset: str, name: str, image, masks, kmax: int, seed: int) -> List[dict]:
-    """The records of one image: [] if it has fewer than 2 segments."""
+class ImageData(NamedTuple):
+    """What every model of the run gets for one image: the prompted segments, in their order, and their points."""
+
+    dataset: str
+    name: str
+    image: np.ndarray
+    masks: List[np.ndarray]
+    chosen: List[int]
+    points: List[Tuple[int, int]]
+    inside_of: List[List[int]]
+
+
+def prepare_image(dataset: str, name: str, image, masks, kmax: int, seed: int) -> Optional[ImageData]:
+    """None if the image has fewer than 2 segments."""
     if len(masks) < 2:
-        return []
+        return None
     chosen = segment_order(dataset, name, len(masks), kmax, seed)
     points = [center_point(masks[i]) for i in chosen]
     # A prompt is ambiguous when its point also lies inside another of the prompted segments. `inside_of` lists the
     # positions (in the order) of the segments that contain the point: at k it matters only for the positions < k.
     inside_of = [[p for p, o in enumerate(chosen) if o != i and bool(masks[o][y, x])]
                  for i, (x, y) in zip(chosen, points)]
-    base = {"model": None, "dataset": dataset, "image": name, "n_segments": len(masks),
-            "height": int(image.shape[0]), "width": int(image.shape[1])}
+    return ImageData(dataset, name, image, masks, chosen, points, inside_of)
+
+
+def evaluate_image(model, data: Optional[ImageData]) -> List[dict]:
+    """The records of one model on one image: [] if it has fewer than 2 segments."""
+    if data is None:
+        return []
+    chosen, points, inside_of, masks = data.chosen, data.points, data.inside_of, data.masks
+    base = {"dataset": data.dataset, "image": data.name, "n_segments": len(masks),
+            "height": int(data.image.shape[0]), "width": int(data.image.shape[1])}
 
     def record(k, j, mask, mode):
         truth = masks[chosen[j]]
@@ -107,14 +130,15 @@ def evaluate_image(model, joint: bool, dataset: str, name: str, image, masks, km
         }
 
     rows = []
-    if joint:
-        alone = model.predict(image, points)  # every segment with its own point only (one pass per point)
+    if hasattr(model, "predict_joint"):
+        session = model.session(data.image)  # the image is prepared once for its 2k - 1 passes
+        alone = session.predict(points)  # every segment with its own point only (one pass per point)
         rows += [record(1, j, alone[j], "alone") for j in range(len(chosen))]
         for k in range(2, len(chosen) + 1):
-            predicted = model.predict_joint(image, points[:k])
+            predicted = session.predict_joint(points[:k])
             rows += [record(k, j, predicted[j], "joint") for j in range(k)]
     else:
-        predicted = model.predict(image, points)
+        predicted = model.predict(data.image, points)
         rows += [record(1, j, predicted[j], "indep") for j in range(len(chosen))]
     return rows
 
@@ -178,7 +202,6 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
 
     if not args.table:
-        done = {(r["model"], r["dataset"], r["image"]) for r in read_records(args.out)}
         all_items = {}
         for dataset in args.datasets:
             items = [i for i in load_dataset(dataset, args.root) if i.n_masks >= 2]
@@ -186,32 +209,19 @@ def main(argv=None) -> None:
                 items = random.Random(args.seed).sample(items, len(items))[: args.max_images]
             all_items[dataset] = items
         deadline = time.time() + 60 * args.max_minutes if args.max_minutes else None
-        for spec in args.models:
-            spec, name = split_alias(spec)
-            if name.startswith("stt"):
-                raise SystemExit("STT-B cannot take several prompts: it is not part of the multi-prompt evaluation")
-            model = load_model(spec, args.device, args.stt_weights, args.ours_short_side)
-            joint = hasattr(model, "predict_joint")
-            for dataset, items in all_items.items():
-                print(f"{name} on {dataset}: {len(items)} images", flush=True)
-                started = time.time()
-                with open(args.out, "a", encoding="utf8") as out:
-                    for i, item in enumerate(items):
-                        if (name, dataset, item.name) in done:
-                            continue
-                        if deadline is not None and time.time() > deadline:
-                            print("time limit reached: run the same command again to resume", flush=True)
-                            sys.exit(3)
-                        image, masks = item.load()
-                        rows = evaluate_image(model, joint, dataset, item.name, image, masks, args.kmax, args.seed)
-                        for r in rows:
-                            r["model"] = name
-                        out.write("".join(json.dumps(r) + "\n" for r in rows))
-                        out.flush()
-                        if (i + 1) % 50 == 0:
-                            print(f"  {name} {dataset}: {i + 1}/{len(items)} images, {time.time() - started:.0f}s",
-                                  flush=True)
-            del model
+        specs = [split_alias(spec) for spec in args.models]
+        if any(name.startswith("stt") for _, name in specs):
+            raise SystemExit("STT-B cannot take several prompts: it is not part of the multi-prompt evaluation")
+        models = [(name, load_model(spec, args.device, args.stt_weights, args.ours_short_side)) for spec, name in specs]
+
+        def prepare(dataset, name, image, masks):
+            return prepare_image(dataset, name, image, masks, args.kmax, args.seed)
+
+        try:
+            evaluate_images(models, all_items, args.out, read_records(args.out), prepare, evaluate_image, deadline)
+        except TimeLimit:
+            print("time limit reached: run the same command again to resume", flush=True)
+            sys.exit(3)
     records = read_records(args.out)
     models = list(dict.fromkeys(r["model"] for r in records))
     for dataset in args.datasets:

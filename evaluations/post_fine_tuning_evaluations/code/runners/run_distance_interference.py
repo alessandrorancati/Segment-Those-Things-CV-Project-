@@ -17,16 +17,18 @@ For every image with at least 2 segments:
 
 One JSON line per (anchor, partner) pair with both IoUs of A and of B, their sizes, the distance (in pixels and relative
 to the longest side) and whether the prompt of one lies inside the other segment (ambiguous pair).
-A run that stops is resumed where it stopped (an image is skipped if the model already has records for it).
+A run that stops is resumed where it stopped (an image is skipped if the model already has records for it). As in
+run_single_prompt.py, all the models are loaded at once, every image is loaded and prepared (center points, pairs) once
+for all of them, and every record says which weights and short side it was made with. Each model prepares an image once
+for all its passes (OursWrapper.session).
 """
 
 import argparse
-import json
 import math
 import random
 import sys
 import time
-from typing import Dict, List
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import numpy as np  # before torch: OMP error on some Anaconda setups
 
@@ -34,6 +36,7 @@ from stt_tools.dataset_loaders import load_dataset
 from utilities.eval_protocol import center_point, mask_iou
 from runners.run_single_prompt import load_model, split_alias
 from runners.run_multi_prompt import read_records, segment_order
+from stt_tools.image_loop import TimeLimit, evaluate_images
 from stt_tools.options import Option, make_parser
 from stt_tools.runner_options import SHARED, datasets_option, out_option
 
@@ -82,27 +85,47 @@ def choose_pairs(masks, points, dataset: str, name: str, anchors: int, seed: int
     return pairs
 
 
-def evaluate_pairs(model, rho: float, dataset: str, name: str, image, masks, anchors: int, seed: int) -> List[dict]:
-    """The records of one image: [] if it has fewer than 2 segments."""
+class ImageData(NamedTuple):
+    """What every model of the run gets for one image: the center points of all its segments and the chosen pairs."""
+
+    dataset: str
+    name: str
+    image: np.ndarray
+    masks: List[np.ndarray]
+    points: List[Tuple[int, int]]
+    pairs: List[tuple]
+
+
+def prepare_image(dataset: str, name: str, image, masks, anchors: int, seed: int) -> Optional[ImageData]:
+    """None if the image has fewer than 2 segments."""
     if len(masks) < 2:
-        return []
+        return None
     points = [center_point(m) for m in masks]
-    pairs = choose_pairs(masks, points, dataset, name, anchors, seed)
-    height, width = image.shape[:2]
+    return ImageData(dataset, name, image, masks, points, choose_pairs(masks, points, dataset, name, anchors, seed))
+
+
+def evaluate_pairs(model, data: Optional[ImageData]) -> List[dict]:
+    """The records of one model on one image: [] if it has fewer than 2 segments."""
+    if data is None:
+        return []
+    rho = float(model.predictor.foveator.rho)
+    masks, points, pairs = data.masks, data.points, data.pairs
+    height, width = data.image.shape[:2]
     longest = max(height, width)
     involved = sorted({i for a, b, _ in pairs for i in (a, b)})
-    alone = dict(zip(involved, model.predict(image, [points[i] for i in involved])))  # each segment with its point only
+    session = model.session(data.image)  # the image is prepared once for all its passes
+    alone = dict(zip(involved, session.predict([points[i] for i in involved])))  # each segment with its point only
 
     def size(i):
         return math.sqrt(float(masks[i].sum())) / longest
 
     rows = []
     for a, b, band in pairs:
-        together = model.predict_joint(image, [points[a], points[b]])
+        together = session.predict_joint([points[a], points[b]])
         distance = math.dist(points[a], points[b])
         (ax, ay), (bx, by) = points[a], points[b]
         rows.append({
-            "model": None, "dataset": dataset, "image": name, "height": int(height), "width": int(width), "rho": rho,
+            "dataset": data.dataset, "image": data.name, "height": int(height), "width": int(width), "rho": rho,
             "anchor": a, "partner": b, "band": band,
             "distance_px": distance, "distance_rel": distance / longest,
             "size_a": size(a), "size_b": size(b), "area_a": int(masks[a].sum()), "area_b": int(masks[b].sum()),
@@ -118,7 +141,6 @@ def main(argv=None) -> None:
     parser = make_parser(OPTIONS, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args = parser.parse_args(argv)
 
-    done = {(r["model"], r["dataset"], r["image"]) for r in read_records(args.out)}
     all_items = {}
     for dataset in args.datasets:
         items = [i for i in load_dataset(dataset, args.root) if i.n_masks >= 2]
@@ -126,32 +148,22 @@ def main(argv=None) -> None:
             items = random.Random(args.seed).sample(items, len(items))[: args.max_images]
         all_items[dataset] = items
     deadline = time.time() + 60 * args.max_minutes if args.max_minutes else None
-    for spec in args.models:
-        spec, name = split_alias(spec)
+    models = []
+    for spec, name in map(split_alias, args.models):
         model = load_model(spec, args.device, args.stt_weights)
         if not hasattr(model, "predict_joint"):
             raise SystemExit(f"{name} cannot take several prompts at once: this analysis is for our models")
-        rho = float(model.predictor.foveator.rho)
-        for dataset, items in all_items.items():
-            print(f"{name} (rho {rho}) on {dataset}: {len(items)} images", flush=True)
-            started = time.time()
-            with open(args.out, "a", encoding="utf8") as out:
-                for i, item in enumerate(items):
-                    if (name, dataset, item.name) in done:
-                        continue
-                    if deadline is not None and time.time() > deadline:
-                        print("time limit reached: run the same command again to resume", flush=True)
-                        sys.exit(3)
-                    image, masks = item.load()
-                    rows = evaluate_pairs(model, rho, dataset, item.name, image, masks, args.anchors, args.seed)
-                    for r in rows:
-                        r["model"] = name
-                    out.write("".join(json.dumps(r) + "\n" for r in rows))
-                    out.flush()
-                    if (i + 1) % 50 == 0:
-                        print(f"  {name} {dataset}: {i + 1}/{len(items)} images, {time.time() - started:.0f}s",
-                              flush=True)
-        del model
+        print(f"{name}: rho {float(model.predictor.foveator.rho)}", flush=True)
+        models.append((name, model))
+
+    def prepare(dataset, name, image, masks):
+        return prepare_image(dataset, name, image, masks, args.anchors, args.seed)
+
+    try:
+        evaluate_images(models, all_items, args.out, read_records(args.out), prepare, evaluate_pairs, deadline)
+    except TimeLimit:
+        print("time limit reached: run the same command again to resume", flush=True)
+        sys.exit(3)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,9 @@ The protocol:
 
 The images are processed in a random order (same seed), so the records of a run stopped early are a random sample of
 the shard. One JSON line per image: {model, image, n_masks, height, width, seed, ks, tokens, iou}, with tokens[i] the
-number of tokens at ks[i] and iou[i] the ks[i] IoUs. A run that stops is resumed where it stopped.
+number of tokens at ks[i] and iou[i] the ks[i] IoUs, plus the weights and short side of the model (as in
+run_single_prompt.py: a run that finds records of the same alias made with other weights stops). A run that stops is
+resumed where it stopped. Every image is prepared once for all its values of k (OursWrapper.session).
 """
 
 import argparse
@@ -35,6 +37,7 @@ from stt_tools.dataset_loaders import sa1b_items
 from utilities.eval_protocol import center_point
 from runners.run_multi_prompt import read_records, segment_order
 from runners.run_single_prompt import load_model, split_alias
+from stt_tools.cache import check_records, model_key
 from stt_tools.options import Option, make_parser
 from stt_tools.runner_options import SHARED, out_option
 
@@ -70,9 +73,10 @@ def evaluate_image(model, name: str, image: np.ndarray, runs: Sequence[np.ndarra
     truth = runs_to_masks([runs[i] for i in chosen], height, width, model.device)  # (Kmax, H, W) bool
     points = [center_point(m) for m in truth.cpu().numpy()]
 
+    session = model.session(image, rescale=False)  # native resolution; prepared once for all the values of k
     tokens, ious = [], []
     for k in ks:
-        logits, foveation = model.joint_logits(image, points[:k])
+        logits, foveation = session.joint_logits(points[:k])
         values = []
         for start in range(0, k, CHUNK):
             predicted = prompt_masks(model.predictor.foveator, logits[start : start + CHUNK], foveation.leaves,
@@ -89,7 +93,10 @@ def evaluate_image(model, name: str, image: np.ndarray, runs: Sequence[np.ndarra
 
 def evaluate_model(model, name: str, items, out_path: str, ks=KS, seed: int = 0, deadline=None) -> bool:
     """Appends one line per image to `out_path`. False if the deadline stopped it before the end."""
-    done = {r["image"] for r in read_records(out_path) if r["model"] == name}
+    records = read_records(out_path)
+    key = model_key(model)
+    check_records(records, name, key)
+    done = {r["image"] for r in records if r["model"] == name}
     todo = [item for item in items if item.name not in done]
     print(f"{name}: {len(items)} images, {len(items) - len(todo)} already done", flush=True)
     # A line cut by an interruption must not be glued to the first new record.
@@ -113,7 +120,7 @@ def evaluate_model(model, name: str, items, out_path: str, ks=KS, seed: int = 0,
             tokens, ious = evaluate_image(model, item.name, image, runs, ks, seed)
             out.write(json.dumps({"model": name, "image": item.name, "n_masks": len(runs),
                                   "height": int(image.shape[0]), "width": int(image.shape[1]), "seed": seed,
-                                  "ks": list(ks), "tokens": tokens, "iou": ious}) + "\n")
+                                  "ks": list(ks), "tokens": tokens, "iou": ious, **key}) + "\n")
             out.flush()
             evaluated += 1
             if evaluated <= 5 or evaluated % 25 == 0 or i + 1 == len(todo):
