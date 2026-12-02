@@ -1,9 +1,7 @@
 """
 Multi-prompt evaluation: mIoU when an image is prompted with k points, k = 1 ... 16, each point on a DIFFERENT segment.
 
-    python -m runners.run_multi_prompt --root /path/to/eval_data --out results_multi.jsonl \\
-        --models sam-b mobile-sam efficient-sam-ti efficient-sam-s ours:runs/x@best.pt=ours-v2 \\
-        --datasets lvis ndispark bbbc038 timberseg
+    python -m runners.run_multi_prompt --root EVAL_DATA --out results_multi.jsonl --models sam-b mobile-sam efficient-sam-ti efficient-sam-s ours:runs/x@best.pt=ours-v2 --datasets lvis ndispark bbbc038 timberseg
     python -m runners.run_multi_prompt --out results_multi.jsonl --table          # only the table, from the records
 
 STT-B is left out: it cannot take more than one prompt. The protocol:

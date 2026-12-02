@@ -38,6 +38,24 @@ conda create -y -p ~/envs/stt --override-channels -c conda-forge python=3.11
 ~/envs/stt/bin/python -m pip install --no-cache-dir -r requirements/hpc_cu126.txt
 ```
 
+## Windows, macOS and Linux
+
+The code and the commands of the READMEs are the same on every system.
+
+- Every command is one line, `python -m ...` or `python path/to/script.py`, with `/` in the paths (Windows accepts
+  it): it runs unchanged in bash and zsh (Linux, macOS), PowerShell and cmd (Windows). Two things depend on the
+  shell or the system: `~` is expanded only by bash and zsh, so on Windows write the whole path; and where the
+  interpreter is called `python3` (macOS and Linux outside a virtual environment), write `python3` for `python`.
+- GPU: CUDA, on Linux and Windows. macOS has no CUDA, so everything runs on the CPU there: the evaluation runners and
+  the demo fall back to the CPU when CUDA is missing, and training picks it by default. Apple's MPS is not used.
+- Training: the data loader workers start with `spawn` on Windows and macOS and with `fork` on Linux. The steps are
+  the same either way (they depend only on the seed, the epoch and the step); `--workers 0` loads them in the main
+  process.
+- The files the code writes (the `.jsonl` records, `metrics.jsonl`, `config.json`, the index caches) are UTF-8 with
+  LF line endings on every system, so records made on different machines can be put together.
+- [`.gitattributes`](../.gitattributes) keeps the text files stored with LF line endings, whatever the system of the
+  commit.
+
 ## What is not here
 
 - the checkpoints of our two models: see [`weights/README.md`](../weights/README.md);

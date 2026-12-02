@@ -59,9 +59,11 @@ that will hold the datasets. A GPU is needed for a full run and for the latencie
 ### 1. Install
 
 ```bash
-pip install torch numpy pandas matplotlib pillow
-pip install -r utilities/requirements_evaluation.txt
+python -m pip install -r ../../../requirements/evaluation.txt
 ```
+
+The file lists torch, numpy, pandas, matplotlib, pillow, torchvision and `utilities/requirements_evaluation.txt`; for a
+CUDA build of torch and for the cluster see [`requirements/README.md`](../../../requirements/README.md).
 
 ### 2. Download the datasets
 
@@ -123,7 +125,14 @@ python -m utilities.make_timberseg_example --root EVAL_DATA --ours-v1 ../../../w
 
 It uses one SA-1B shard that was not used in the fine-tuning (which used `sa_000000` and `sa_000001`), for example
 `sa_000002.tar`. The shards come from the SA-1B download page of Meta and are gzip-compressed although named `.tar`:
-decompress them once (`gzip -dc sa_000002.tar > sa_000002.tmp && mv sa_000002.tmp sa_000002.tar`, about 12 GB).
+decompress them once, in place (about 12 GB):
+
+```bash
+python -c "import gzip, os, shutil; f = gzip.open('sa_000002.tar'); g = open('sa_000002.tmp', 'wb'); shutil.copyfileobj(f, g, 1 << 24); f.close(); g.close(); os.replace('sa_000002.tmp', 'sa_000002.tar')"
+```
+
+On Linux and macOS `gzip -dc sa_000002.tar > sa_000002.tmp && mv sa_000002.tmp sa_000002.tar` does the same (not in
+PowerShell, whose `>` does not keep binary data).
 
 The records in the archive were obtained on `sa_000002.tar`, with the default seed (0) and values of k, and with
 `--max-images 1000`: of the 4688 images of the shard with at least 100 masks, 1000 are drawn at random. The draw, the

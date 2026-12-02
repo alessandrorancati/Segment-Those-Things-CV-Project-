@@ -42,7 +42,7 @@ def evaluate_images(
         check_records(records, name, key)
     done = {(r["model"], r["dataset"], r["image"]) for r in records}
     names = ", ".join(name for name, _ in models)
-    with open(out_path, "a", encoding="utf8") as out:
+    with open(out_path, "a", encoding="utf8", newline="\n") as out:
         for dataset, items in all_items.items():
             print(f"{dataset}: {len(items)} images, models {names}", flush=True)
             started = time.time()

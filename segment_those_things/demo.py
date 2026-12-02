@@ -16,8 +16,7 @@
 Usage of a trained model on one image:
 
     python segment_those_things/demo.py --input img.png --weights weights/v1/v1_step_150000.pt   # click on the image
-    python segment_those_things/demo.py --input img.png --weights weights/v2/v2_step_150000.pt \
-        --prompts 583,930 195,733 --save out.png                                              # no window
+    python segment_those_things/demo.py --input img.png --weights weights/v2/v2_step_150000.pt --prompts 583,930 195,733 --save out.png   # no window
 
 --weights is either a fine-tuning checkpoint (last.pt, best.pt, step_*.pt) or a full state dict.
 A checkpoint says which model it is (size, rho, variant v1 or v2) and holds only the weights that

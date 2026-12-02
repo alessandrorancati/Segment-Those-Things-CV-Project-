@@ -201,12 +201,13 @@ def index_tar(path: str) -> List[Dict]:
         magic = f.read(6)
     if magic[:2] == b"\x1f\x8b" or magic[:3] == b"BZh" or magic == b"\xfd7zXZ\x00":
         raise ValueError(
-            f"{path} is compressed: the reader needs an uncompressed tar. Decompress it once "
-            "(gzip -dc file > file.tmp && mv file.tmp file)."
+            f"{path} is compressed: the reader needs an uncompressed tar. Decompress it once, with the "
+            "python command of evaluations/post_fine_tuning_evaluations/results/README.md (any OS) or, "
+            "on Linux and macOS, with gzip -dc file > file.tmp && mv file.tmp file."
         )
     cache = path + ".index.json"
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(path):
-        with open(cache) as f:
+        with open(cache, encoding="utf8") as f:
             return json.load(f)
     parts: Dict[str, Dict] = {}
     with tarfile.open(path, "r:") as tar:
@@ -221,7 +222,7 @@ def index_tar(path: str) -> List[Dict]:
     records = [
         {"key": stem, **v} for stem, v in sorted(parts.items()) if "jpg" in v and "json" in v
     ]
-    with open(cache, "w") as f:
+    with open(cache, "w", encoding="utf8", newline="\n") as f:
         json.dump(records, f)
     return records
 

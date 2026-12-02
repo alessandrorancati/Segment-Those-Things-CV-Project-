@@ -2,14 +2,11 @@
 Fine-tuning of SegmentThoseThings from the STT weights, in two phases that differ only in flags.
 
     # Phase 1: only the three new MLPs train (one run per rho).
-    python -m training.code.train --out runs/p1_rho0.1 --rho 0.1 \
-        --tars shard1.tar shard2.tar --stt-weights stt_b.pth --steps 25000 --lr-new 1e-3
+    python -m training.code.train --out runs/p1_rho0.1 --rho 0.1 --tars shard1.tar shard2.tar --stt-weights stt_b.pth --steps 25000 --lr-new 1e-3
 
     # Phase 2: from a phase-1 checkpoint, the MLPs (lower lr) and the last n encoder blocks.
     # n = 0 is the control: the MLPs alone, with the same schedule and the same data.
-    python -m training.code.train --out runs/p2_n4 --rho 0.1 \
-        --tars shard1.tar shard2.tar --stt-weights stt_b.pth --resume-from runs/p1_rho0.1/best.pt \
-        --unfrozen-blocks 4 --steps 10000 --lr-new 1e-4 --lr-blocks 1e-5
+    python -m training.code.train --out runs/p2_n4 --rho 0.1 --tars shard1.tar shard2.tar --stt-weights stt_b.pth --resume-from runs/p1_rho0.1/best.pt --unfrozen-blocks 4 --steps 10000 --lr-new 1e-4 --lr-blocks 1e-5
 
 One optimizer step = `--images-per-step` images (32), split into micro-batches by a memory budget
 and accumulated; the loss of a step is the mean over its images. Data order, K and prompts are a
@@ -178,13 +175,13 @@ class MetricsLog:
         if resume_step is None:
             os.remove(path)
             return
-        with open(path) as f:
+        with open(path, encoding="utf8") as f:
             lines = [ln for ln in f if json.loads(ln)["step"] <= resume_step]
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf8", newline="\n") as f:
             f.writelines(lines)
 
     def write(self, record: dict) -> None:
-        with open(self.path, "a") as f:
+        with open(self.path, "a", encoding="utf8", newline="\n") as f:
             f.write(json.dumps(record) + "\n")
 
 
@@ -276,7 +273,7 @@ def run(args: argparse.Namespace) -> str:
         step, epoch, step_in_epoch = ckpt["step"], ckpt["epoch"], ckpt["step_in_epoch"]
         best = ckpt["best"]
     log = MetricsLog(os.path.join(args.out, "metrics.jsonl"), step if resumed else None)
-    with open(os.path.join(args.out, "config.json"), "w") as f:
+    with open(os.path.join(args.out, "config.json"), "w", encoding="utf8", newline="\n") as f:
         json.dump(
             {**vars(args), "offset_steps": offset_steps, "val_set_id": val_set_id,
              "trainable_parameters": int(sum(p.numel() for p in trainable)),

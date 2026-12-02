@@ -2,8 +2,7 @@
 Qualitative example for the notebook: ONE TimberSeg segment on which every model does mediocre work, with the mask each
 model predicts (same protocol as run_single_prompt.py: the prompt is the center point of the segment, top-1 mask).
 
-    python -m utilities.make_timberseg_example --root ~/eval_data --ours-v1 <run folder>@<checkpoint file> \\
-        --ours-v2 <run folder>@<checkpoint file> --device cpu [--stt-weights stt-b.pth] [--reuse-baselines]
+    python -m utilities.make_timberseg_example --root EVAL_DATA --ours-v1 <run folder>@<checkpoint file> --ours-v2 <run folder>@<checkpoint file> --device cpu [--stt-weights stt-b.pth] [--reuse-baselines]
 
 (run it from code/) writes ../results/timberseg_example.npz (a crop of the image at half resolution, the masks and the IoUs, computed at the
 native resolution), which the notebook only plots: it needs neither the dataset nor the models.

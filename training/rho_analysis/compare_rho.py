@@ -30,9 +30,9 @@ class Run:
         found = RUN_NAME.match(self.name)
         self.variant = found.group(1)
         self.rho = float(found.group(2))
-        with open(os.path.join(folder, "config.json")) as f:
+        with open(os.path.join(folder, "config.json"), encoding="utf8") as f:
             self.config = json.load(f)
-        with open(os.path.join(folder, "metrics.jsonl")) as f:
+        with open(os.path.join(folder, "metrics.jsonl"), encoding="utf8") as f:
             rows = [json.loads(r) for r in f if r.strip()]
         self.train = [r for r in rows if r["type"] == "train"]
         self.evals = sorted((r for r in rows if r["type"] == "eval"), key=lambda r: r["step"])

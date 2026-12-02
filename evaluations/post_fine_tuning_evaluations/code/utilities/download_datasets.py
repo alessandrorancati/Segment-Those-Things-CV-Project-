@@ -1,8 +1,8 @@
 """
 Downloads the evaluation datasets into <root>/<dataset>/ (data is not part of the repository):
 
-    python -m utilities.download_datasets --root /path/to/eval_data [--datasets NAME ...]
-    python -m utilities.download_datasets --root ~/eval_data --minimal --delete-archives        # what the cluster uses
+    python -m utilities.download_datasets --root EVAL_DATA [--datasets NAME ...]
+    python -m utilities.download_datasets --root EVAL_DATA --minimal --delete-archives        # what the cluster uses
 
 Single-prompt evaluation: ndd20, timberseg, egohos, zerowaste (about 18 GB of archives, plus the same again
 extracted). Multi-prompt evaluation: lvis, ndispark, bbbc038 (about 1.1 GB), and timberseg, shared with the other.

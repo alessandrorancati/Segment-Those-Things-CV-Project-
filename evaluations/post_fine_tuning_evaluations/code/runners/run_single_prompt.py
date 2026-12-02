@@ -1,9 +1,7 @@
 """
 Zero-shot single point valid mask evaluation: one table of mIoU, models x datasets, in the style of the table of STT.
 
-    python -m runners.run_single_prompt --root /path/to/eval_data --out results.jsonl \\
-        --models stt-b sam-b mobile-sam efficient-sam-ti efficient-sam-s ours:runs/rho0.1@last.pt=ours-v2 \\
-        --datasets ndd20 timberseg egohos zerowaste
+    python -m runners.run_single_prompt --root EVAL_DATA --out results.jsonl --models stt-b sam-b mobile-sam efficient-sam-ti efficient-sam-s ours:runs/rho0.1@last.pt=ours-v2 --datasets ndd20 timberseg egohos zerowaste
     python -m runners.run_single_prompt --out results.jsonl --table          # only the table, from the records
 
 For every segment of every image: the prompt is its center point (eval_protocol.center_point), the model answers with

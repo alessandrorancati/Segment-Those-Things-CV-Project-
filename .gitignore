@@ -2,6 +2,11 @@
 __pycache__/
 .ipynb_checkpoints/
 
+# Files of the operating systems (macOS, Windows)
+.DS_Store
+Thumbs.db
+desktop.ini
+
 # Fine-tuning: output of the training runs, and what rho_results extracts from the packed metrics
 runs/
 training/rho_analysis/rho_data/*

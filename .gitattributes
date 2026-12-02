@@ -1,0 +1,7 @@
+# Text files are stored with LF line endings, whatever the system of the commit (git detects which files are text).
+# The checkout follows each machine's own setting (core.autocrlf).
+* text=auto
+
+# Shell and SLURM scripts keep LF also in a Windows checkout: bash on the cluster does not run CRLF scripts.
+*.sh text eol=lf
+*.sbatch text eol=lf

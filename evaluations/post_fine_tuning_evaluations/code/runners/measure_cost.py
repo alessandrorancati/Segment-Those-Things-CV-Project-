@@ -3,8 +3,7 @@ Computational cost: latency (ms) and GFLOPs, as the authors of STT report them (
 function of the number of prompts K. No mIoU here: only cost.
 
     # 1. one real image with at least 16 annotations; K = 1 ... 16 prompts on 16 different segments; every model
-    python -m runners.measure_cost single --root /path/to/eval_data --out cost_single.jsonl \\
-        --models stt-b sam-b mobile-sam efficient-sam-ti efficient-sam-s ours-v1=v1:0.2 ours-v2=v2:0.2
+    python -m runners.measure_cost single --root EVAL_DATA --out cost_single.jsonl --models stt-b sam-b mobile-sam efficient-sam-ti efficient-sam-s ours-v1=v1:0.2 ours-v2=v2:0.2
     # 2. our models on images of many resolutions, K = 1 ... 16 prompts at random positions
     python -m runners.measure_cost resolutions --out cost_resolutions.jsonl --models ours-v1=v1:0.2 ours-v2=v2:0.2
 
@@ -378,7 +377,7 @@ def run_single(args, device) -> None:
                     continue
                 row = measure(model, image, points[:k], device, args.precision, args.warmup, args.repeats, args.gflops_only)
                 row.update({"experiment": "single", "image": f"{args.image_dataset}/{item.name}"})
-                with open(args.out, "a", encoding="utf8") as f:
+                with open(args.out, "a", encoding="utf8", newline="\n") as f:
                     f.write(json.dumps(row) + "\n")
                 print(f"  {model.name:>18} {model.mode:>5} K={k:2d}  {_ms(row['forward_ms'])} ms  "
                       f"{row['gflops_total']:9.1f} GFLOPs  tokens {row['tokens']}", flush=True)
@@ -402,7 +401,7 @@ def run_resolutions(args, device) -> None:
                         points = np.stack([rng.uniform(0, width - 1, k), rng.uniform(0, height - 1, k)], axis=1)
                         row = measure(model, image, points, device, args.precision, args.warmup, args.repeats, args.gflops_only)
                         row.update({"experiment": "resolutions", "image_index": index})
-                        with open(args.out, "a", encoding="utf8") as f:
+                        with open(args.out, "a", encoding="utf8", newline="\n") as f:
                             f.write(json.dumps(row) + "\n")
                         print(f"  {model.name:>10} {resolution:>10} image {index} K={k:2d}  "
                               f"{_ms(row['forward_ms'])} ms  {row['gflops_total']:9.1f} GFLOPs  "

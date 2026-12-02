@@ -2,8 +2,7 @@
 Extrapolation beyond the 16 prompts of the training: mIoU of our models when an image of SA-1B is prompted with
 k = 1, 2, 4, 8, 16, 20, 30, ..., 100 points, each on a different segment.
 
-    python -m runners.run_extrapolation --tar sa_000002.tar --out ../results/cluster_extrapolation/v1.jsonl \
-        --models ours:../../../weights/v1@v1_step_150000.pt=ours-v1
+    python -m runners.run_extrapolation --tar sa_000002.tar --out ../results/cluster_extrapolation/v1.jsonl --models ours:../../../weights/v1@v1_step_150000.pt=ours-v1
     python -m runners.run_extrapolation --table --out ../results/cluster_extrapolation/v1.jsonl   # from the records
 
 The protocol:
@@ -106,7 +105,7 @@ def evaluate_model(model, name: str, items, out_path: str, ks=KS, seed: int = 0,
             f.seek(-1, os.SEEK_END)
             cut = f.read(1) != b"\n"
     started, evaluated = time.time(), 0
-    with open(out_path, "a", encoding="utf8") as out:
+    with open(out_path, "a", encoding="utf8", newline="\n") as out:
         if cut:
             out.write("\n")
         for i, item in enumerate(todo):

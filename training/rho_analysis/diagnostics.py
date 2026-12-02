@@ -121,7 +121,7 @@ def main(argv=None) -> None:
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = p.parse_args(argv)
 
-    with open(os.path.join(args.run, "config.json")) as f:
+    with open(os.path.join(args.run, "config.json"), encoding="utf8") as f:
         cfg = json.load(f)
     device = torch.device(args.device)
     amp = device.type == "cuda"

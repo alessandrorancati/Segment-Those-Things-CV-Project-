@@ -1,8 +1,7 @@
 """
 Interference between two prompts as a function of their distance (only our models: they take several prompts at once).
 
-    python -m runners.run_distance_interference --root /path/to/eval_data --out results_pairs.jsonl \\
-        --models ours:runs/v1@best.pt=ours-v1 ours:runs/v2@best.pt=ours-v2 --datasets lvis ndispark bbbc038 timberseg
+    python -m runners.run_distance_interference --root EVAL_DATA --out results_pairs.jsonl --models ours:runs/v1@best.pt=ours-v1 ours:runs/v2@best.pt=ours-v2 --datasets lvis ndispark bbbc038 timberseg
 
 For every image with at least 2 segments:
 

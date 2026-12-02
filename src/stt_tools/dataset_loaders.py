@@ -171,7 +171,7 @@ def egohos_items(root: str, split: str = "train", sources: Sequence[str] = ("ego
         items.append(Item(name, n_masks, load))
     if changed:
         try:
-            with open(cache_path, "w", encoding="utf8") as f:
+            with open(cache_path, "w", encoding="utf8", newline="\n") as f:
                 json.dump(counts, f)
         except OSError:  # read-only folder: the counts are just recomputed next time
             pass
