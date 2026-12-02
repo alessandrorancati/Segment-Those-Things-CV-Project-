@@ -15,15 +15,17 @@ Two variants were fine-tuned from STT-B, with rho = 0.2 and 150 000 steps of up 
 - **v1** decodes all the prompts together on one shared context;
 - **v2** decodes each prompt in its own pass.
 
-**More on the results.** These notebooks are saved with their outputs, so they can be read on GitHub without running
-anything:
-- [`post_fine_tuning_evaluations.ipynb`](evaluations/post_fine_tuning_evaluations/post_fine_tuning_evaluations.ipynb):
-  the comparison with STT, SAM, MobileSAM and EfficientSAM, covering mask quality with one and several prompts,
-  computational cost, extrapolation to 100 prompts, object size and interference between prompts;
-- [`rho_results.ipynb`](training/rho_analysis/rho_results.ipynb): the choice of rho, the training curves and the
-  diagnostics of the two variants;
-- [`experiments.ipynb`](experiments/experiments.ipynb): how the multi-foveal tokenization was designed, step by step,
-  and how it compares with STT's.
+**Learn more.** The notebooks are saved with their outputs, so they can be read on GitHub without running anything.
+- To learn more about **the evaluation**, see
+  [`post_fine_tuning_evaluations.ipynb`](evaluations/post_fine_tuning_evaluations/post_fine_tuning_evaluations.ipynb)
+  (the comparison with STT, SAM, MobileSAM and EfficientSAM: mask quality with one and several prompts, computational
+  cost, extrapolation to 100 prompts, object size, interference between prompts) and
+  [the README of the evaluation](evaluations/post_fine_tuning_evaluations/results/README.md) (how to run the notebook
+  and the evaluations again).
+- To learn more about **rho**, see [`rho_results.ipynb`](training/rho_analysis/rho_results.ipynb) (how rho was chosen,
+  the training curves and the diagnostics of the two variants).
+- To learn more about **the tokenization**, see [`experiments.ipynb`](experiments/experiments.ipynb) (how it was
+  designed, step by step, and how it compares with STT's).
 
 ## Data
 
