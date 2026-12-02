@@ -1,6 +1,7 @@
 # Generated files
 __pycache__/
 .ipynb_checkpoints/
+.venv/
 
 # Files of the operating systems (macOS, Windows)
 .DS_Store
