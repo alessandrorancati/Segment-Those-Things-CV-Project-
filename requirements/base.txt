@@ -1,0 +1,7 @@
+# The model package (segment_those_things/, demo included), training (training/code/) and the rho analysis
+# (training/rho_analysis/compare_rho.py, diagnostics.py). Python 3.11 or later.
+# The lower bounds are the versions the code was run with (README.md in this folder).
+torch>=2.14
+numpy>=2.4
+pillow>=13.0        # decodes the SA-1B JPEGs: use the same version on every machine that trains or compares runs
+matplotlib>=3.11    # figures of compare_rho and of the demo

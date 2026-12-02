@@ -1,0 +1,8 @@
+# Every library of the project: model, training, rho analysis, evaluation with its baselines, and the notebooks.
+# Python 3.11 or later. From the root of the repository:
+#
+#     python -m pip install -r requirements.txt
+#
+# requirements/README.md says which smaller file covers which part, how to get a CUDA build of torch, and how to
+# rebuild the exact environment of the cluster (requirements/hpc_cu126.txt).
+-r requirements/notebooks.txt

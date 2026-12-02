@@ -1,0 +1,7 @@
+# The notebooks: evaluations/post_fine_tuning_evaluations/post_fine_tuning_evaluations.ipynb,
+# evaluations/pre_fine_tuning_evaluations/evaluations_on_SA1B.ipynb, training/rho_analysis/rho_results.ipynb and
+# experiments/experiments.ipynb. They use the code of the evaluation (and experiments.ipynb the STT package), so
+# everything of evaluation.txt comes with them.
+-r evaluation.txt
+jupyter             # notebook, JupyterLab, the IPython kernel and nbconvert (to run a notebook headless)
+jinja2              # pandas' Styler: the formatted tables of the evaluation notebook

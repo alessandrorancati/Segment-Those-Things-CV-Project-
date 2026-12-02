@@ -1,0 +1,9 @@
+# The post-fine-tuning evaluation (evaluations/post_fine_tuning_evaluations/code/): runners, wrappers of our model
+# and of the baselines, dataset download and loaders, cost measurements.
+-r base.txt
+torchvision         # imported by SAM's and MobileSAM's ResizeLongestSide; must be the build that matches torch
+pandas              # --table of the runners
+# The baselines (STT, SAM, MobileSAM, EfficientSAM: code pinned to a commit, weights downloaded on first use),
+# timm (MobileSAM), scipy (evaluation protocol) and gdown (EgoHOS download). The file stays where the evaluation
+# README points to it.
+-r ../evaluations/post_fine_tuning_evaluations/code/utilities/requirements_evaluation.txt
