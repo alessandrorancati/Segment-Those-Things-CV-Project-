@@ -102,8 +102,7 @@ image = np.array(Image.open("../../../experiments/img1.png").convert("RGB"))
 masks = model.predict_joint(image, [(420, 640), (697, 480), (1165, 1010)])  # one pass, one (H, W) bool mask per point
 ```
 
-**Notebooks.** Start Jupyter with `python -m jupyter lab`. Before running the evaluation notebook, extract its records
-with `tar -xzf results.tar.gz` in `evaluations/post_fine_tuning_evaluations/results/`.
+**Notebooks.** For further information related to our results you can check the following notebook
 
 | Notebook | Shows |
 |---|---|
