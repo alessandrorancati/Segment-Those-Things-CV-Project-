@@ -108,7 +108,6 @@ with `tar -xzf results.tar.gz` in `evaluations/post_fine_tuning_evaluations/resu
 | Notebook | Shows |
 |---|---|
 | [`experiments/experiments.ipynb`](experiments/experiments.ipynb) | how the tokenization was designed, compared with STT's |
-| [`evaluations/pre_fine_tuning_evaluations/evaluations_on_SA1B.ipynb`](evaluations/pre_fine_tuning_evaluations/evaluations_on_SA1B.ipynb) | how many tokens it produces on SA-1B |
 | [`training/rho_analysis/rho_results.ipynb`](training/rho_analysis/rho_results.ipynb) | the choice of rho and the training of the two variants |
 | [`evaluations/post_fine_tuning_evaluations/post_fine_tuning_evaluations.ipynb`](evaluations/post_fine_tuning_evaluations/post_fine_tuning_evaluations.ipynb) | the comparison with the baselines: quality, cost, extrapolation to 100 prompts |
 
