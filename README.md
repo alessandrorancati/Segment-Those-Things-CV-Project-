@@ -2,18 +2,9 @@
 
 **What this is.** A Computer Vision project by Alessandro Rancati, Luca Siano and Giordana Lo Cascio. It extends
 [Segment This Thing](https://github.com/facebookresearch/segment_this_thing) (STT), a promptable segmentation model
-by Meta, from one point prompt to many.
+by Meta, from one point prompt to many. We took both the encoder and the decoder from STT, with small adjustments.
 
-- **From STT (Meta), not our work:**
-  - the architecture;
-  - the code that the model files in `segment_those_things/` are adapted from (each file lists its changes);
-  - the pretrained STT-B weights that our fine-tuning starts from. They are downloaded when needed, not stored here.
-- **Ours:**
-  - the multi-foveal tokenization;
-  - the changes that let the model take any number of tokens and prompts;
-  - the fine-tuning on SA-1B and the two models it produced;
-  - their evaluation against STT, SAM, MobileSAM and EfficientSAM.
-- **License:** [CC BY-NC 4.0](LICENSE), like STT: non-commercial use only. Meta does not endorse this project.
+**License.** [CC BY-NC 4.0](LICENSE), like STT: non-commercial use only. Meta does not endorse this project.
 
 **The idea.** STT tokenizes a 1280 x 1280 crop around its single prompt with a fixed foveated pattern of 172 tokens,
 so segmenting K objects of one image takes K encoder passes. We tokenize the whole image once, with quadtrees
