@@ -15,6 +15,10 @@ Two variants were fine-tuned from STT-B, with rho = 0.2 and 150 000 steps of up 
 - **v1** decodes all the prompts together on one shared context;
 - **v2** decodes each prompt in its own pass.
 
+**Report.** For a complete presentation of the work (the tokenization, the two decoders, the data, the fine-tuning,
+the evaluation and its results, the limitations), read the report
+[`Segment_Those_Things_report.pdf`](Segment_Those_Things_report.pdf).
+
 **Learn more.** The notebooks are saved with their outputs, so they can be read on GitHub without running anything.
 - To learn more about **the evaluation**, see
   [`post_fine_tuning_evaluations.ipynb`](evaluations/post_fine_tuning_evaluations/post_fine_tuning_evaluations.ipynb)
@@ -138,6 +142,7 @@ python -m training.code.train --out runs/v1 --tars sa_000000.tar sa_000001.tar -
 
 | Path | Contents |
 |---|---|
+| [`Segment_Those_Things_report.pdf`](Segment_Those_Things_report.pdf) | the report: a presentation of the whole work |
 | [`segment_those_things/`](segment_those_things) | the model, the multi-foveal tokenization (`Foveator`), the predictor, the demo |
 | [`training/`](training) | the fine-tuning (`code/`) and the analysis of rho (`rho_analysis/`) |
 | [`evaluations/`](evaluations) | the token counts before fine-tuning, and the evaluation of the models after it |
