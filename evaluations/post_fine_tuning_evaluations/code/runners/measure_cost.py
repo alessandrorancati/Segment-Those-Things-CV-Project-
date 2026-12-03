@@ -83,7 +83,7 @@ def measure_ms(fn, device: torch.device, warmup: int = 3, repeats: int = 10) -> 
         "std": statistics.pstdev(times), "min": min(times), "max": max(times),
     }
 
-
+#we are using the following function to count Gflops
 def count_gflops(fn) -> float:
     """
     GFLOPs of the matrix multiplications, convolutions and attention executed by fn() (2 per multiply-add).
@@ -101,6 +101,7 @@ def count_gflops(fn) -> float:
 
 
 # --------------------------------------------------------------------------------------------- the models
+#main models definition --> then to be inherited from various different models
 class CostModel:
     """prepare(image, points) -> inputs on the device; encode(prepared) -> features; decode(prepared, features)."""
 
