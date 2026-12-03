@@ -67,7 +67,7 @@ def evaluate_image(model, name: str, image: np.ndarray, runs: Sequence[np.ndarra
     from training.code.evaluate import prompt_masks
     from training.code.sa1b import runs_to_masks
 
-    height, width = image.shape[:2]
+    height, width = image.shape[:2] #selec
     chosen = segment_order(DATASET, name, len(runs), max(ks), seed)
     truth = runs_to_masks([runs[i] for i in chosen], height, width, model.device)  # (Kmax, H, W) bool
     points = [center_point(m) for m in truth.cpu().numpy()]
@@ -91,11 +91,12 @@ def evaluate_image(model, name: str, image: np.ndarray, runs: Sequence[np.ndarra
 
 
 def evaluate_model(model, name: str, items, out_path: str, ks=KS, seed: int = 0, deadline=None) -> bool:
-    """Appends one line per image to `out_path`. False if the deadline stopped it before the end."""
+    """Appends one line per image to `out_path`. Return 0 or 1 based on the classification."""
     records = read_records(out_path)
     key = model_key(model)
     check_records(records, name, key)
     done = {r["image"] for r in records if r["model"] == name}
+    #Unpacking elements to evaluate
     todo = [item for item in items if item.name not in done]
     print(f"{name}: {len(items)} images, {len(items) - len(todo)} already done", flush=True)
     # A line cut by an interruption must not be glued to the first new record.
@@ -179,6 +180,7 @@ def main(argv: List[str] = None) -> None:
         ks = sorted(set(args.ks))
         print(f"reading the annotations of {args.tar} ...", flush=True)
         items = sa1b_items(args.tar, min_masks=max(ks))
+        #Picking item randomly, thus ensuring consistency 
         random.Random(args.seed).shuffle(items)
         print(f"{len(items)} images with at least {max(ks)} masks", flush=True)
         if args.max_images:
