@@ -8,7 +8,7 @@
 # non-commercial use only, with attribution to Meta. Meta does not endorse this adaptation.
 #
 # Changes with respect to the original: K >= 1 prompts
-# (one click adds a prompt, right click clears them) or `--prompts`, one row per prompt, and
+# (one click adds a prompt, right click clears them) or `--prompts`, all the masks on one image, and
 # the multi-foveal Foveator. As in the original, selection of the candidate, reconstruction,
 # sigmoid, threshold and drawing are done here and not in the predictor. `--weights` also takes a
 # fine-tuning checkpoint (either model variant), completed with the STT weights.
@@ -117,57 +117,60 @@ def load_model(
 
 def draw(fig, image, prompts, prediction, foveator, show_all):
     """
-    One row per prompt. Left: the image with all the prompts (the one of the row is filled).
-    Then, for the row's prompt, the best candidate by predicted IoU (all three, sorted by IoU,
-    with --show-all), with the mask (sigmoid > 0.5) mixed with green on the image.
+    All the prompts on one image: for each prompt, the best candidate by predicted IoU (mask
+    sigmoid > 0.5) mixed with the prompt's color, with its contour and its star. With
+    --show-all, three panels: candidate of rank 1, 2 and 3 by IoU of every prompt.
+    Returns the axes on which a click adds a prompt.
     """
     import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
 
     colors = plt.cm.tab10.colors
     fig.clear()
-    k = max(len(prompts), 1)
-    columns = 3 if show_all else 1
-    grid = fig.add_gridspec(k, 1 + columns, width_ratios=[1.6] + [1] * columns)
-
-    ax_input = fig.add_subplot(grid[:, 0])
-    ax_input.imshow(image)
-    ax_input.set_title("Input Image" if not prompts else "Input Image (click: add, right click: clear)")
-    for j, (px, py) in enumerate(prompts):
-        ax_input.scatter(
-            [px], [py], s=160, color=colors[j % 10], marker="*", edgecolors="white"
-        )
-        ax_input.annotate(str(j), (px, py), xytext=(5, 5), textcoords="offset points", color="white")
-    ax_input.set_axis_off()
+    num_prompts = len(prompts)
+    panels = 3 if show_all and prediction is not None else 1
+    axes = [fig.add_subplot(1, panels, c + 1) for c in range(panels)]
 
     if prediction is None:
-        return ax_input
+        axes[0].imshow(image)
+        axes[0].set_title("Click: add a prompt, right click: clear")
+        axes[0].set_axis_off()
+        return axes
 
     foveation = prediction.foveation
-    num_prompts = len(prompts)
-    # Selection: argmax of the predicted IoU over the candidates of each prompt, or all of
-    # them sorted by IoU with --show-all. Only the candidates that are shown are reconstructed.
-    order = torch.argsort(prediction.iou_scores, dim=1, descending=True)  # (K, M)
-    if not show_all:
-        order = order[:, :1]
-    shown_count = order.shape[1]
+    # Selection: candidates of each prompt sorted by predicted IoU; only the first (all three
+    # with --show-all) are reconstructed.
+    order = torch.argsort(prediction.iou_scores, dim=1, descending=True)[:, :panels]  # (K, C)
     rows = torch.arange(num_prompts, device=order.device).unsqueeze(1)
     chosen = prediction.mask_logits[rows, order]  # (K, C, N, T, T)
     # One reconstruction for everything: the (prompt, candidate) pairs are the channels.
     reconstructed = foveator.reconstruct(
         chosen.permute(2, 0, 1, 3, 4).flatten(1, 2), foveation.leaves, foveation.metadata
-    ).unflatten(0, (num_prompts, shown_count))  # (K, C, H, W)
+    ).unflatten(0, (num_prompts, panels))  # (K, C, H, W)
+    masks = (reconstructed.sigmoid() > 0.5).cpu().numpy()
 
-    base = image.astype(np.float32)
-    for j in range(num_prompts):
-        for c in range(shown_count):
-            mask = (reconstructed[j, c].sigmoid() > 0.5).cpu().numpy()[..., None]
-            shown = np.where(mask, 0.5 * base + 0.5 * GREEN, base).astype(np.uint8)
-            ax = fig.add_subplot(grid[j, 1 + c])
-            ax.imshow(shown)
+    for c, ax in enumerate(axes):
+        shown = image.astype(np.float32)
+        for j in range(num_prompts):
+            color = 255 * np.array(colors[j % 10][:3], dtype=np.float32)
+            mask = masks[j, c][..., None]
+            shown = np.where(mask, 0.55 * shown + 0.45 * color, shown)
+        ax.imshow(shown.astype(np.uint8))
+        handles = []
+        for j, (px, py) in enumerate(prompts):
+            color = colors[j % 10]
+            if masks[j, c].any():
+                ax.contour(masks[j, c].astype(np.float32), levels=[0.5], colors=[color], linewidths=1.5)
+            ax.scatter([px], [py], s=200, color=color, marker="*", edgecolors="white", zorder=3)
             iou = prediction.iou_scores[j, order[j, c]].item()
-            ax.set_title(f"Prompt {j}: IoU = {iou:0.3f}")
-            ax.set_axis_off()
-    return ax_input
+            handles.append(Line2D([], [], color=color, marker="*", linestyle="", markersize=10,
+                                  label=f"{j}: IoU {iou:0.3f}"))
+        ax.legend(handles=handles, loc="upper right", fontsize=8, framealpha=0.7)
+        title = f"Candidate {c + 1} by IoU" if panels > 1 else f"{num_prompts} prompt(s)"
+        ax.set_title(title + " (click: add, right click: clear)")
+        ax.set_axis_off()
+    fig.tight_layout()
+    return axes
 
 
 def main() -> None:
@@ -211,15 +214,15 @@ def main() -> None:
     if args.prompts:
         prompts = [tuple(float(v) for v in p.split(",")) for p in args.prompts]
 
-    fig = plt.figure(figsize=(12, 5))
+    fig = plt.figure(figsize=(16, 6) if args.show_all else (10, 8))
 
     def refresh():
         prediction = predictor.get_prediction(tensor, prompts) if prompts else None
-        axis = draw(fig, image, prompts, prediction, foveator, args.show_all)
+        drawn = draw(fig, image, prompts, prediction, foveator, args.show_all)
         fig.canvas.draw_idle()
-        return axis
+        return drawn
 
-    axis = refresh()
+    axes = refresh()
 
     if args.save:
         fig.savefig(args.save, dpi=70)
@@ -227,8 +230,8 @@ def main() -> None:
         return
 
     def onpress(event):
-        nonlocal axis
-        if event.inaxes is not axis:
+        nonlocal axes
+        if event.inaxes not in axes:
             return
         if event.button == 3:
             prompts.clear()
@@ -239,7 +242,7 @@ def main() -> None:
             prompts.append((float(x), float(y)))
         else:
             return
-        axis = refresh()
+        axes = refresh()
 
     fig.canvas.mpl_connect("button_press_event", onpress)
     plt.show()
