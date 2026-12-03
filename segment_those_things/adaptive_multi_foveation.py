@@ -680,7 +680,7 @@ class Foveator(torch.nn.Module):
             metadata.pad_top : metadata.pad_top + metadata.height,
             metadata.pad_left : metadata.pad_left + metadata.width,
         ]
-
+#initialise reconstruct images, in a typical used config
     def generate_foveated_visualization(
         self, tokens: torch.Tensor, leaves: torch.Tensor, metadata: FoveationMetadata
     ) -> torch.Tensor:
@@ -689,7 +689,7 @@ class Foveator(torch.nn.Module):
         # original, it needs the leaves and the metadata of the image the tokens come from.
         """
         return self.reconstruct(tokens, leaves, metadata)
-
+#pass the function to the next step
     def forward(
         self,
         image: Union[torch.Tensor, PreparedImage],
